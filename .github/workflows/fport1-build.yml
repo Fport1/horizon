@@ -110,7 +110,7 @@ jobs:
             exe: .exe
             rustflags: -C target-feature=+crt-static
           - name: macos
-            os: macos-15
+            os: macos-latest
             dir: horizon-macos-arm64
             asset: horizon-game-macos-arm64.zip
     runs-on: ${{ matrix.os }}
@@ -198,7 +198,8 @@ jobs:
 
   publish:
     needs: [prepare, build]
-    if: inputs.publish
+    # Con lo que haya compilado: si faltan máquinas de Mac, sus jugadores siguen con la anterior
+    if: ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -212,10 +213,13 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum horizon-game-*.zip horizon-game-*.tar.gz > SHA256SUMS
+          shopt -s nullglob
+          files=(horizon-game-*.zip horizon-game-*.tar.gz)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::no compiló ninguno"; exit 1; }
+          sha256sum "${files[@]}" > SHA256SUMS
           cat SHA256SUMS
           tag="${{ needs.prepare.outputs.release }}"
           gh release create "$tag" -R "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "Horizon ${{ needs.prepare.outputs.release }} (Fport1)" \
             --notes "Versión de Horizon de Fport1 para ModpackLauncher, compilada del código de https://github.com/horizon-rust/horizon/tree/${{ needs.prepare.outputs.sha }} (LGPL-3.0-or-later), sin cambios nuestros." \
-            horizon-game-*.zip horizon-game-*.tar.gz SHA256SUMS
+            "${files[@]}" SHA256SUMS
