@@ -9,6 +9,7 @@
 - [Your first native mod](start/first-mod.md)
 - [Your first WebAssembly mod](start/first-wasm-mod.md)
 - [Writing hooks](start/writing-hooks.md)
+- [Coming from Fabric](start/from-fabric.md)
 
 # Tutorials
 

@@ -45,9 +45,10 @@ pub(super) fn normalize_legacy_ingredients(
         let Ok(mut recipe) = serde_json::from_slice::<Value>(bytes) else {
             continue;
         };
+        // A brewing slot is an object with an `item`, which no older form had.
         if !recipe["type"]
             .as_str()
-            .is_some_and(|kind| kind.starts_with("minecraft:"))
+            .is_some_and(|kind| kind.starts_with("minecraft:") && kind != "minecraft:brewing")
         {
             continue;
         }
@@ -153,6 +154,16 @@ mod tests {
                 "result": {"item": "minecraft:diamond"}
             })
         );
+    }
+
+    /// The shape of vanilla's `brewing/potion_awkward_blaze_powder`.
+    #[test]
+    fn a_brewing_recipe_keeps_its_item_objects() {
+        let brewing = br#"{"type":"minecraft:brewing","input":{"item":"minecraft:potion"},"reagent":{"item":"minecraft:redstone"},"output":{"id":"minecraft:potion"}}"#;
+        let name = "data/ruby/recipe/brewing/haste.json";
+        let mut files = BTreeMap::from([(name.to_owned(), brewing.to_vec())]);
+        normalize_legacy_ingredients(&mut files).unwrap();
+        assert_eq!(files[name], brewing);
     }
 
     #[test]

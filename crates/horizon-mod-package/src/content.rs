@@ -1404,6 +1404,8 @@ pub mod entity_sounds;
 mod entity_type;
 pub mod references;
 pub use entity_type::EntityType;
+mod world_import;
+pub use world_import::{EntityData, WorldImport};
 
 /// A block entity type declared in code, with the blocks it supports.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1649,6 +1651,8 @@ pub struct Content {
     pub machines: Vec<Machine>,
     /// Entity-context shapes it gives vanilla blocks, from its files and its code.
     pub vanilla_shapes: Vec<VanillaBlockShapes>,
+    /// How it reads what its older versions, or its Java build, saved in a world.
+    pub world_imports: Vec<WorldImport>,
     /// The namespaces it owns: the mod id, then the manifest's `namespaces`.
     pub namespaces: Vec<String>,
 }
@@ -1784,6 +1788,7 @@ impl Content {
             menu_types: Vec::new(),
             machines: Vec::new(),
             vanilla_shapes: Vec::new(),
+            world_imports: Vec::new(),
             namespaces: manifest.owned_namespaces().map(str::to_owned).collect(),
         };
         content.check(manifest, declared)?;
@@ -1808,6 +1813,7 @@ impl Content {
             menu_types: Vec::new(),
             machines: Vec::new(),
             vanilla_shapes: Vec::new(),
+            world_imports: Vec::new(),
             namespaces: vec![namespace.to_owned()],
         }
     }
@@ -1966,6 +1972,7 @@ impl Content {
         let mut menus = Vec::new();
         let mut machines = Vec::new();
         let mut vanilla_shapes = Vec::new();
+        let mut world_imports = Vec::new();
         for name in &self.files {
             let mut parts = name.splitn(3, '/');
             let (top, namespace, rest) = (
@@ -2014,9 +2021,11 @@ impl Content {
                 machines.push((machine, name.clone()));
             } else if parse("vanilla_block_shapes").is_some() {
                 vanilla_shapes.push(name.clone());
+            } else if parse("world_import").is_some() {
+                world_imports.push(name.clone());
             } else {
                 return Err(format!(
-                    "{name}: data/{id}/horizon/ holds block/, item/, mob_effect/, potion/, creative_tab/, fluid/, entity_type/, menu/, machine/ and vanilla_block_shapes/*.json only"
+                    "{name}: data/{id}/horizon/ holds block/, item/, mob_effect/, potion/, creative_tab/, fluid/, entity_type/, menu/, machine/, vanilla_block_shapes/ and world_import/*.json only"
                 ));
             }
         }
@@ -2029,6 +2038,13 @@ impl Content {
                 serde_json::from_slice(&reader.read(&name)?).map_err(|e| format!("{name}: {e}"))?;
             file.check().map_err(|e| format!("{name}: {e}"))?;
             self.vanilla_shapes.push(file);
+        }
+        for name in world_imports {
+            let file: WorldImport =
+                serde_json::from_slice(&reader.read(&name)?).map_err(|e| format!("{name}: {e}"))?;
+            file.check(&self.namespaces)
+                .map_err(|e| format!("{name}: {e}"))?;
+            self.world_imports.push(file);
         }
         let mut ids = BTreeSet::new();
         for (block, name) in blocks {
