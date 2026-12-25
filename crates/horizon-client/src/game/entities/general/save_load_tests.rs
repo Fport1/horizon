@@ -914,11 +914,11 @@ fn general_rider_owns_first_seat_and_blocks_piglin_stacking() {
     });
 }
 
-/// A loaded mod's namespace with an unknown type skips with a warning:
-/// nothing is published, quarantined or kept for it.
+/// A type a loaded mod does not have is kept as a missing mod's is: the
+/// record goes back to the save as it came.
 #[test]
 #[ignore = "daily"]
-fn loaded_mods_unknown_type_skips() {
+fn loaded_mods_unknown_type_is_kept() {
     // The package inventory is what owns a namespace: "mymod" is a loaded
     // package here, while no type of it was ever declared.
     mod_platform::__private::with_test_packages(&["mymod"], || {
@@ -926,14 +926,11 @@ fn loaded_mods_unknown_type_skips() {
         // loaded mod declared it.
         with_game(|game| {
             game.others.clear();
-            game.spawn_loaded_entity(
-                (0, 0),
-                record_tag("mymod:mystery", [7, 7, 7, 7], b"", Vec::new()),
-                None,
-            );
-            assert!(game.others.is_empty());
-            let chunks = game.entity_chunks(&HashSet::from([(0, 0)]), false);
-            assert!(chunks.iter().all(|(_, records)| records.is_empty()));
+            let record = record_tag("mymod:mystery", [7, 7, 7, 7], b"cargo", Vec::new());
+            game.spawn_loaded_entity((0, 0), record.clone(), None);
+            assert!(game.resident_entities.general.rows.is_empty());
+            let mut chunks = game.entity_chunks(&HashSet::from([(0, 0)]), false);
+            assert_eq!(chunks.remove(0).1, [record]);
         });
     });
 }

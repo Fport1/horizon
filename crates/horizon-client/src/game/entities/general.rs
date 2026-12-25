@@ -1063,11 +1063,12 @@ impl Game<'_> {
     /// this record of a kind no listed family claims go to `load_other`,
     /// the existing preserve-byte-for-byte path? An unknown `minecraft:`
     /// kind and a bare vanilla name keep that existing path unchanged. A
-    /// namespaced kind of a loaded mod that never declared the type is
-    /// skipped with a warning (its own mod would own the record, and a
-    /// table that is not its own must not keep it). A kind of a namespace
-    /// no loaded mod owns — a missing mod's record — is preserved, within
-    /// the quarantine bounds: a record over
+    /// namespaced kind that names no type, whether its mod is missing or is
+    /// loaded without it (an older or newer build, a port that does not
+    /// have it yet), is preserved, so opening a world never deletes it. A
+    /// type a loaded mod does declare is skipped with a warning when its
+    /// record did not load (its own mod owns the record). What is preserved
+    /// stays within the quarantine bounds: a record over
     /// [`limits::QUARANTINE_RECORD_LIMIT`], or a chunk already holding
     /// [`limits::QUARANTINE_CHUNK_LIMIT`] of them, is skipped with a
     /// warning instead. What passes is preserved exactly as loaded: the
@@ -1100,10 +1101,11 @@ impl Game<'_> {
         let missing_tree = general_type_catalog().slot(kind).is_some()
             && record_from_compound(tag).is_ok_and(|record| missing_types_owned(&record));
         if mod_namespace_loaded(namespace) && !missing_tree {
-            log::warn!(
-                "Horizon: {kind} names no type of loaded mod {namespace}; skipping its record"
-            );
-            return false;
+            if self.entity_type_exists(kind) || general_type_catalog().slot(kind).is_some() {
+                log::warn!("Horizon: a saved {kind} of loaded mod {namespace} did not load; skipping its record");
+                return false;
+            }
+            warn_undeclared_kind(kind, namespace);
         }
         let size = nbt_size(tag);
         if size > limits::QUARANTINE_RECORD_LIMIT {
@@ -1398,6 +1400,18 @@ impl Game<'_> {
                 self.load_mob(mob.clone(), Some(id));
             }
         }
+    }
+}
+
+/// Says once per kind that a loaded mod has no such entity type: a world can hold hundreds.
+#[cold]
+fn warn_undeclared_kind(kind: &str, namespace: &str) {
+    static WARNED: std::sync::Mutex<std::collections::BTreeSet<Box<str>>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut warned = WARNED.lock().unwrap_or_else(|e| e.into_inner());
+    if !warned.contains(kind) {
+        warned.insert(kind.into());
+        log::warn!("Horizon: {kind} names no type of loaded mod {namespace}; its records are kept as saved");
     }
 }
 

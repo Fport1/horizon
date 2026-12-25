@@ -706,7 +706,7 @@ horizon-client game::general::save_load_tests::duplicate_uuid_with_a_live_entity
 horizon-client game::general::save_load_tests::general_row_unloads_with_its_chunk_and_reloads_once lib daily resources
 horizon-client game::general::save_load_tests::general_tree_loads_joins_and_saves_one_record lib daily resources
 horizon-client game::general::save_load_tests::general_tree_travels_to_another_dimension_with_its_riders lib daily resources
-horizon-client game::general::save_load_tests::loaded_mods_unknown_type_skips lib daily resources
+horizon-client game::general::save_load_tests::loaded_mods_unknown_type_is_kept lib daily resources
 horizon-client game::general::save_load_tests::no_save_rider_is_omitted_from_saved_tree lib daily resources
 horizon-client game::general::save_load_tests::no_save_type_writes_zero_records lib daily resources
 horizon-client game::general::save_load_tests::quarantine_chunk_limit_skips_past_256 lib daily resources

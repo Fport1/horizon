@@ -218,6 +218,7 @@ pub mod voxel_occlusion;
 // that does not collide with the gameplay adapter in `game/interface/entity_culling/mod.rs`.
 pub use voxel_occlusion as entity_culling;
 pub mod win_screen;
+pub mod world_import;
 pub mod world_primitives;
 pub mod world_spawn;
 pub use horizon_client_core::Result;

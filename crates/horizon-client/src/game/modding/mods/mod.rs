@@ -1277,6 +1277,9 @@ fn register_content(
     })?;
     register_entity_types(&overlay.mods);
     register_menu_types(&overlay.mods)?;
+    horizon_client::world_import::install(
+        (overlay.mods.iter()).flat_map(|m| &m.content.world_imports),
+    );
     register_iterated_registries(overlay.root.prepared())?;
     horizon_client::mod_content::set_fluid_looks(&overlay.mods);
     Ok(overlay.root)

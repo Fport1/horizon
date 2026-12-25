@@ -1207,6 +1207,36 @@ tick; `menu_links` is asked per open linked mod menu each tick, only when a mod
 subscribes. With no listener its tick path does no work or allocation. Both hooks
 are public server collect hooks with identical native and wasm behavior.
 
+#### Worlds saved by older versions, or by the Java build
+
+A world names a mod's blocks, items and entities by id, and an entity's Java class saves fields of its own.
+`data/<id>/horizon/world_import/<name>.json` says how to read what is no longer saved that way:
+
+```json
+{
+  "before_data_version": 5122,
+  "ids": { "ruby:old_ore": "ruby:ore", "ruby:icicle": "minecraft:icicle" },
+  "entity_data": {
+    "ruby:golem": { "attachment": "ruby:java", "fields": ["Mood", "Rank"] }
+  }
+}
+```
+
+`ids` renames blocks, items, entity types, biomes, enchantments and any other id a record holds, as a value or as a
+key, in chunks, entities, players and saved data. It runs before the game upgrades the record, so an id that became
+vanilla's is upgraded as vanilla's. Only records saved before `before_data_version` are looked through, and a record
+that was read is saved at the current one, so this costs a world its first load and nothing after. A rename between two
+versions of a mod for the same Minecraft version is out of its reach. An old id must be in the mod's namespaces; the new
+one may be anyone's, and may not be renamed itself.
+
+`entity_data` moves the named fields, at the top of the entity's saved data, into an attachment, as one compound. Read
+it with an `AttachmentType` of that name that has a codec ([Attachments](../concepts/attachments.md)). It applies to
+worlds of any version, once per entity: one that has the attachment already keeps it. The type and the attachment must
+be in the mod's namespaces, and fields the game reads itself (`UUID`, `Pos`, `Passengers`...) can't be taken.
+
+An entity type the mod does not declare, in a namespace it owns, is kept in the save as it was, neither ticked nor
+shown, so a world can be opened before every entity is ported.
+
 #### Namespaces and limits
 
 The fence: files go in the mod's own namespaces (`assets/<id>/`,
