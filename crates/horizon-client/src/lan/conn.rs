@@ -6773,6 +6773,30 @@ mod outgoing_budget_tests {
         assert!(outbox(&s).alive(), "send closed the connection");
         assert_eq!(outbox(&s).queued(), 2);
     }
+    // The entities of that first view bring the attachments mods sync: refusing one closed the
+    // connection, so a world with many of them could not be joined.
+    #[test]
+    fn a_memory_connection_takes_attachment_syncs_past_the_budget() {
+        let s = sender(Framing::Memory);
+        s.send(Vec::with_capacity(io_pool::MAX_PENDING));
+        let sync = PayloadId(horizon_protocol::attachment_sync::CHANNEL.into());
+        let before = s.pending.load(Ordering::Relaxed);
+        drop(s.prepare_payload(vec![1; 64], &sync).unwrap());
+        assert_eq!(s.pending.load(Ordering::Relaxed), before, "refunded");
+        s.prepare_payload(vec![1; 64], &sync).unwrap().publish().unwrap();
+        assert_eq!(outbox(&s).queued(), 2);
+        // A mod's own payload keeps the budget, and its sender is told.
+        assert!(matches!(
+            s.prepare_payload(vec![1; 64], &PayloadId("test:raw".into())),
+            Err(PayloadSendError::Backpressure)
+        ));
+        let network = sender(Framing::Network(None));
+        network.pending.store(io_pool::MAX_PENDING, Ordering::Relaxed);
+        assert!(matches!(
+            network.prepare_payload(vec![1; 64], &sync),
+            Err(PayloadSendError::Backpressure)
+        ));
+    }
     #[test]
     fn a_memory_connection_stays_open_past_the_budget_on_send_many() {
         let s = sender(Framing::Memory);

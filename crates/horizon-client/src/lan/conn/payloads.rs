@@ -115,7 +115,16 @@ impl PlayerSender {
         // including geometric journal growth (records are at most 256 bytes). This is
         // retained-memory accounting, not a packet count or application-body cap.
         let cost = io_pool::charge(bytes.capacity()).saturating_add(512);
-        if !self.reserve(cost) {
+        // The attachments mods sync are the game's own message, sent with the first view: on a
+        // memory connection they are bounded no more than that view's chunks are. A mod's own
+        // payloads stay bounded, and their sender is told.
+        let engine = id.0 == horizon_protocol::attachment_sync::CHANNEL;
+        let reserved = if engine {
+            self.reserve_body(cost)
+        } else {
+            self.reserve(cost)
+        };
+        if !reserved {
             return Err(PayloadSendError::Backpressure);
         }
         Ok(PreparedPayload {
