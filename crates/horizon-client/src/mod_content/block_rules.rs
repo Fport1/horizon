@@ -75,14 +75,7 @@ pub(super) fn read_template_rules(base: &Path) -> Result<TemplateRules> {
                     J::Arr(cols) => cols
                         .get(2)
                         .and_then(J::as_u32)
-                        .and_then(|ord| horizon_world::fluid::FluidKind::ALL.get(ord as usize))
-                        .is_some_and(|kind| {
-                            matches!(
-                                kind,
-                                horizon_world::fluid::FluidKind::Water
-                                    | horizon_world::fluid::FluidKind::FlowingWater
-                            )
-                        }),
+                        .is_some_and(|id| u64::from(id) == water_registry_id()),
                     _ => false,
                 })
                 .collect();
@@ -163,11 +156,13 @@ fn is_wet_combo(combo: &[(String, String)]) -> bool {
         .any(|(name, value)| name == "waterlogged" && value == "true")
 }
 
-fn water_fluid_ordinal() -> u64 {
-    horizon_world::fluid::FluidKind::ALL
-        .iter()
-        .position(|kind| *kind == horizon_world::fluid::FluidKind::Water)
-        .expect("FluidKind::Water in FluidKind::ALL") as u64
+/// Water as the prepared behaviours name a state's fluid: by its registry id, flowing water's too
+/// (`FluidKind::from_registry_id` reads it).
+fn water_registry_id() -> u64 {
+    horizon_world::fluid::FluidKind::Water
+        .registry_id()
+        .expect("water is in the fluid registry")
+        .into()
 }
 
 pub(super) fn patch_facts(blocks: &[NewBlock<'_>], doc: &mut J) {
@@ -193,7 +188,7 @@ pub(super) fn patch_behaviours_states(blocks: &[NewBlock<'_>], doc: &mut J) {
     let Some(J::Arr(state_rows)) = doc.at("states") else {
         return;
     };
-    let water_ord = water_fluid_ordinal();
+    let water = water_registry_id();
     let water_amount = u64::from(horizon_world::fluid::FluidState::WATER.amount());
     let water_falling = horizon_world::fluid::FluidState::WATER.falling();
     for b in blocks {
@@ -230,7 +225,7 @@ pub(super) fn patch_behaviours_states(blocks: &[NewBlock<'_>], doc: &mut J) {
                     && let Some(J::Arr(row)) = state_rows.get_mut(b.rename.first as usize + index)
                     && row.len() >= 5
                 {
-                    row[2] = J::Num(water_ord.into());
+                    row[2] = J::Num(water.into());
                     row[3] = J::Num(water_amount.into());
                     row[4] = J::Bool(water_falling);
                 }
