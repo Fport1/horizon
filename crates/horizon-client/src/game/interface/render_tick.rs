@@ -744,10 +744,9 @@ impl Game<'_> {
         self.update_animation_inputs();
         let mut laps = horizon_client::spans::laps();
         let eye = self.eye_position();
-        // `block_animate_tick`: collect the picks only when a mod listens;
+        // `block_animate_tick` and `display_tick`: collect the picks only when a mod listens;
         // with no listener this is one check and the loop records nothing.
-        let mut animate_picks = mod_api::__private::listened(mod_api::HookId::BlockAnimateTick)
-            .then(|| Vec::with_capacity(1334));
+        let mut animate_picks = Self::animate_picks_heard().then(|| Vec::with_capacity(1334));
         if let Some(e) = eye {
             let inside_portal = self.client_portal_effect();
             self.screen_fx.tick_portal(inside_portal);
@@ -960,7 +959,7 @@ impl Game<'_> {
             );
         }
         laps.lap("tp_rain_campfire");
-        // Tell `block_animate_tick` listeners this tick's picks, in pick
+        // Tell `block_animate_tick` and `display_tick` listeners this tick's picks, in pick
         // order, now the vanilla animate ticks are done and the borrows
         // they needed are over.
         if let Some(picks) = animate_picks {
