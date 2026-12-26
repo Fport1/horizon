@@ -80,6 +80,12 @@ fn context_index(context: DisplayContext) -> Option<usize> {
     })
 }
 impl BakedItemModel {
+    /// Its faces are added to what is behind them (`"render_type": "horizon:additive"`, one for
+    /// the whole model).
+    pub fn additive(&self) -> bool {
+        let first = self.quads.first();
+        first.is_some_and(|q| q.render_type == Some(crate::bake::RenderType::Additive))
+    }
     /// `ItemTransforms.getTransform`.
     pub fn transform(&self, context: DisplayContext) -> Option<&ItemTransform> {
         context_index(context).and_then(|i| self.transforms[i].as_ref())
@@ -180,7 +186,7 @@ fn bake_layers(
             }
         }
     };
-    let quads = if model.uses_item_generator() {
+    let mut quads = if model.uses_item_generator() {
         let mut quads = Vec::new();
         for (layer, slot) in ["layer0", "layer1", "layer2", "layer3", "layer4"]
             .into_iter()
@@ -236,6 +242,13 @@ fn bake_layers(
         }
         ordered
     };
+    // The generated layers of a flat item know no render type of their own.
+    let additive = Some(crate::bake::RenderType::Additive);
+    if model.render_type.as_deref().and_then(crate::bake::RenderType::by_name) == additive {
+        for quad in &mut quads {
+            quad.render_type = additive;
+        }
+    }
     // `resolveParticleMaterial`: a missing `particle` slot is the missing sprite.
     let particle = model.material("particle")?.map_or_else(
         || Material {

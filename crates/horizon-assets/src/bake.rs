@@ -31,7 +31,7 @@ pub struct ModelQuad {
     pub shade: bool,
 }
 
-/// NeoForge's `render_type` names.
+/// NeoForge's `render_type` names, and Horizon's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RenderType {
     /// A declared render type unknown to this baker; distinct from an absent default.
@@ -41,10 +41,16 @@ pub enum RenderType {
     CutoutMipped,
     Translucent,
     Tripwire,
+    /// `horizon:additive`: its texels are added to what is behind them, unlit.
+    Additive,
 }
 impl RenderType {
-    /// Accepts a bare or `minecraft:` name; others (mods' own types) are `None`.
+    /// Accepts a bare or `minecraft:` name; others (mods' own types) are `None`,
+    /// but for `horizon:additive`.
     pub fn by_name(name: &str) -> Option<Self> {
+        if name == "horizon:additive" {
+            return Some(Self::Additive);
+        }
         match name.strip_prefix("minecraft:").unwrap_or(name) {
             "solid" => Some(Self::Solid),
             "cutout" => Some(Self::Cutout),

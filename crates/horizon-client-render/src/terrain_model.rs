@@ -90,6 +90,7 @@ fn overlay(face: &BakedFace, policy: NativeModelMaterial, translucent_color: boo
             Some(RenderType::Cutout) => gfx::TERRAIN_MODEL_CUTOUT_OVERLAY,
             Some(RenderType::CutoutMipped) => gfx::TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY,
             Some(RenderType::Translucent) => gfx::TERRAIN_MODEL_TRANSLUCENT_OVERLAY,
+            Some(RenderType::Additive) => return Some(gfx::ADDITIVE_ENTITY_OVERLAY),
             None if face.translucent || face.quad.material.force_translucent => {
                 gfx::TERRAIN_MODEL_TRANSLUCENT_OVERLAY
             }

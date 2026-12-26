@@ -503,6 +503,40 @@ draw.model_part(&self.eyes, "mymod:entity/golem_eyes", 0xFFFFFF);
 draw.unlit(false);
 ```
 
+## Additive drawing
+
+`BlockEntityDrawContext::additive(true)` adds what is drawn next to the picture instead of laying it over,
+until `additive(false)` or the end of the draw: the texture times its tint and light, scaled by the
+texture's alpha (vanilla's `BlendFunction.LIGHTNING`). Use it for glows, halos and energy: it hides nothing
+behind it, black adds nothing, and overlapping quads get brighter. It writes no depth and fades with the fog.
+It works in block entity, entity and layer draws and in the first-person hand, for quads, boxes, blocks,
+models, model parts and items (without their enchantment glint). Text, terrain models, fluids and
+`textured_quad` are unchanged.
+
+`unlit` and `additive` are separate: turn both on for a glow that is as bright in the dark.
+
+```rust,ignore
+draw.model_part(&blade, "mymod:entity/blade", 0xFFFFFF);
+draw.unlit(true);
+draw.additive(true);
+draw.model_part(&halo, "mymod:entity/halo", 0x3FA9FF);
+draw.additive(false);
+draw.unlit(false);
+```
+
+An item's glow needs no code: `"render_type": "horizon:additive"` in an item model's file adds the whole model,
+unlit, in the hand, in the inventory, on the ground, in a frame and on a head. Put it beside the item's own model
+with a `minecraft:composite` item definition:
+
+```json
+{ "model": { "type": "minecraft:composite", "models": [
+  { "type": "minecraft:model", "model": "mymod:item/blade" },
+  { "type": "minecraft:model", "model": "mymod:item/blade_glow" }
+] } }
+```
+
+The render type covers a whole model file, never part of it, and a block model drawn in the terrain can't use it.
+
 ### Posing a player's body
 
 `set_player_pose(player, who, player_ref, pose)` lets a mod pose a player's head, body, arms and legs, as an emote

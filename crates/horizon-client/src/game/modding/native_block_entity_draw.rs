@@ -362,6 +362,8 @@ pub struct BlockEntityDraw {
     shader_lit: bool,
     /// What is drawn is full bright with no directional shading (`native_draw_unlit`).
     unlit: bool,
+    /// Where the quads being added to the frame start in `vertices` (`native_draw_additive`).
+    additive: Option<usize>,
     /// In an entity layer's draw: the step from its first pose to vanilla's model frame of the
     /// entity (`native_draw_model_frame`). None in every other draw.
     model_frame: Option<Mat4>,
@@ -557,6 +559,7 @@ impl BlockEntityDraw {
             shade: true,
             shader_lit: false,
             unlit: false,
+            additive: None,
             model_frame: None,
             hand: false,
         }
@@ -632,9 +635,15 @@ impl BlockEntityDraw {
     }
 
     /// Record a prepared copy at the current vertex, unless this draw is CPU-only, spinning,
-    /// glinting, unlit or unshaded. Prepared copies are shaded by their normals.
+    /// glinting, unlit, additive or unshaded. Prepared copies are shaded by their normals.
     fn defer_model(&mut self, slot: u32, generation: u64, tint: u32) -> bool {
-        if !self.prepared || self.spinning() || self.glint || self.unlit || !self.shade {
+        if !self.prepared
+            || self.spinning()
+            || self.glint
+            || self.unlit
+            || self.additive.is_some()
+            || !self.shade
+        {
             return false;
         }
         self.records.push(PreparedRecord {
@@ -701,11 +710,13 @@ impl BlockEntityDraw {
     }
     /// The vertices drawn, with those it was made with first.
     pub(super) fn into_vertices(mut self) -> Vec<Vertex> {
+        self.set_additive(false);
         super::draw_boundary::truncate(&mut self.vertices, super::draw_boundary::MAX_DRAW_VERTICES);
         self.vertices
     }
     /// The vertices drawn and where its turning parts start in them (`spin`).
     pub(super) fn into_turning(mut self) -> (Vec<Vertex>, Vec<(usize, Option<Spin>)>) {
+        self.set_additive(false);
         super::draw_boundary::truncate(&mut self.vertices, super::draw_boundary::MAX_DRAW_VERTICES);
         self.spins.retain(|(at, _)| *at <= self.vertices.len());
         (self.vertices, self.spins)
@@ -900,6 +911,16 @@ impl BlockEntityDraw {
                 v.normal = [0; 4];
             }
         }
+    }
+    /// What is drawn from here on is added to the frame while `on` (`native_draw_additive`); what
+    /// was drawn since it was turned on is marked so.
+    fn set_additive(&mut self, on: bool) {
+        if let Some(start) = self.additive.take()
+            && let Some(drawn) = self.vertices.get_mut(start..)
+        {
+            horizon_client::gfx::mark_additive(drawn);
+        }
+        self.additive = on.then_some(self.vertices.len());
     }
     /// A quad of `corners` (blocks, under the pose) with unit UVs, shaded as
     /// vanilla's block entity models are (`Lighting`'s two lights), or by none when unlit.
@@ -1261,6 +1282,7 @@ impl Game<'_> {
             shade: true,
             shader_lit: false,
             unlit: false,
+            additive: None,
             model_frame: None,
             hand: false,
         };
@@ -1340,6 +1362,7 @@ impl Game<'_> {
             draw.shade = true;
             draw.unlit = false;
             self.api_block_entity_submit(pos, block, id, entity, &mut draw);
+            draw.set_additive(false);
             self.finish_prepared_draw(&mut draw, corner, camera);
             // The turning parts, from the start of this block's vertices.
             let spins: Vec<(usize, Option<Spin>)> = draw
@@ -1522,6 +1545,11 @@ impl Game<'_> {
     /// `glowing`, and terrain models and fluids are unchanged.
     pub(super) fn native_draw_unlit(&self, draw: &mut BlockEntityDraw, on: bool) {
         draw.unlit = on;
+    }
+    /// What is drawn next is added to the frame while `on`, until `native_draw_additive(false)` or
+    /// the end of the draw (`BlendFunction.LIGHTNING`: source alpha, one; no depth write).
+    pub(super) fn native_draw_additive(&self, draw: &mut BlockEntityDraw, on: bool) {
+        draw.set_additive(on);
     }
     /// In an entity layer's draw, multiplies the current pose by the step to vanilla's model
     /// frame of the entity (`LivingEntityRenderer`'s pose for the model and its layers): true.
@@ -2182,6 +2210,7 @@ mod tests {
             shade: true,
             shader_lit: false,
             unlit: false,
+            additive: None,
             model_frame: None,
             hand: false,
         }
@@ -2341,6 +2370,27 @@ mod tests {
     /// shades by (`w = 127`) over an unshaded colour; drawn unlit, that normal is dropped and
     /// the light is full, while a face's back-culling mark (`w = 1`) stays and what was drawn
     /// before is untouched. An unlit model is drawn on the CPU, as the prepared copies are lit.
+    #[test]
+    fn additive_marks_only_what_is_drawn_while_it_is_on() {
+        let overlays = |draw: BlockEntityDraw| {
+            let vertices = draw.into_vertices();
+            vertices.iter().step_by(4).map(|v| v.layer & 0xffff).collect::<Vec<_>>()
+        };
+        let corners = [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
+        let uv = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+        let added = horizon_client::gfx::ADDITIVE_ENTITY_OVERLAY;
+        let mut draw = draw();
+        draw.quad(corners, uv, sprite(), 0xFF_FFFF);
+        draw.set_additive(true);
+        draw.quad(corners, uv, sprite(), 0xFF_FFFF);
+        draw.set_additive(false);
+        draw.quad(corners, uv, sprite(), 0xFF_FFFF);
+        // Left on, it ends with the draw.
+        draw.set_additive(true);
+        draw.quad(corners, uv, sprite(), 0xFF_FFFF);
+        assert_eq!(overlays(draw), [0, added, 0, added]);
+    }
+
     #[test]
     fn unlit_drops_shader_shading_from_models_and_keeps_them_on_the_cpu() {
         let mut draw = draw();

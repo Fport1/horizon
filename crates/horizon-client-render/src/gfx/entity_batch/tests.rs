@@ -189,7 +189,7 @@ fn native_models_keep_opaque_order_and_do_not_move_existing_materials_or_tails()
     );
     assert_eq!(
         counts,
-        [1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 2, 1, 1, 0, 0, 0]
+        [1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 2, 1, 1, 0, 0, 0, 0]
     );
     let xs: Vec<_> = batch.combined.iter().step_by(4).map(|v| v.pos[0]).collect();
     assert_eq!(
@@ -223,7 +223,7 @@ fn translucent_terrain_models_sort_far_to_near_after_opaque_terrain_models() {
     let counts = batch.update(&entities, &[], &[], &[], true);
     assert_eq!(
         counts,
-        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 0]
+        [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 0, 0]
     );
     let xs: Vec<_> = batch.combined.iter().step_by(4).map(|v| v.pos[0]).collect();
     assert_eq!(xs, [1.0, 9.0, 5.0, 2.0]);
@@ -278,7 +278,7 @@ fn fluid_and_world_canvas_sort_after_oit_eyes_before_frame_tails() {
     let mut batch = EntityBatch::default();
     assert_eq!(
         batch.update(&entities, &additive, &quad(0, 9.0), &quad(0, 10.0), true),
-        [1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 1, 0, 0, 0, 0, 0, 0]
+        [1, 1, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0]
     );
     let positions: Vec<_> = batch.combined.iter().step_by(4).map(|v| v.pos[0]).collect();
     assert_eq!(
@@ -368,6 +368,7 @@ fn material_lut_matches_reference_for_all_overlays_and_oit() {
             FLUID_OVERLAY => return 10,
             DYNAMIC_OPAQUE_OVERLAY => return 17,
             DYNAMIC_TRANSLUCENT_OVERLAY => return 18,
+            ADDITIVE_ENTITY_OVERLAY => return 19,
             // Text has its own OIT stages, not the general entity program.
             WORLD_TEXT_OVERLAY => return 11,
             WORLD_TEXT_POLYGON_OFFSET_OVERLAY => return 12,
@@ -456,7 +457,7 @@ fn oit_entity_quads_are_a_last_material_only_when_on() {
     let counts = batch.update(&entities, &[], &[], &[], false);
     assert_eq!(
         counts,
-        [4, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        [4, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     );
     let xs: Vec<f32> = batch.combined.iter().step_by(4).map(|v| v.pos[0]).collect();
     assert_eq!(xs, [0.0, 1.0, 2.0, 4.0, 3.0]);
@@ -464,7 +465,7 @@ fn oit_entity_quads_are_a_last_material_only_when_on() {
     let counts = batch.update(&entities, &[], &[], &[], true);
     assert_eq!(
         counts,
-        [2, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        [2, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     );
     let xs: Vec<f32> = batch.combined.iter().step_by(4).map(|v| v.pos[0]).collect();
     assert_eq!(xs, [0.0, 2.0, 3.0, 1.0, 4.0]);
@@ -802,4 +803,54 @@ fn dynamic_texture_handle_survives_vertex_encoding_and_runs_coalesce() {
         hand_runs,
         vec![(Some(7), 0..2), (None, 2..3), (Some(11), 3..4)]
     );
+}
+
+#[test]
+fn additive_entity_quads_end_the_world_materials_before_the_frames_own() {
+    let quad = |layer: u32, z: f32| {
+        [Vertex {
+            pos: [0.0, 0.0, z],
+            uv: [0.0, 0.0],
+            layer,
+            color: u32::MAX,
+            light: 0x00F0_00F0,
+            normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4]
+    };
+    let entities = [
+        quad(ADDITIVE_ENTITY_OVERLAY, 1.0),
+        quad(0, 2.0),
+        quad(ADDITIVE_ENTITY_OVERLAY, 3.0),
+        quad(ENERGY_SWIRL_OVERLAY, 4.0),
+    ];
+    let additive = quad(2, 5.0);
+    let mut batch = EntityBatch::default();
+    let counts = batch.update(entities.as_flattened(), &additive, &[], &[], false);
+    assert_eq!((counts[0], counts[5], counts[19]), (1, 1, 2));
+    let order: Vec<f32> = batch.combined.iter().step_by(4).map(|v| v.pos[2]).collect();
+    assert_eq!(order, [2.0, 4.0, 1.0, 3.0, 5.0]);
+}
+
+#[test]
+fn hand_runs_skip_the_quads_added_to_the_frame() {
+    let quad = |layer: u32| {
+        [Vertex {
+            pos: [0.0; 3],
+            uv: [0.0; 2],
+            layer,
+            color: u32::MAX,
+            light: 0,
+            normal: [0; 4],
+            glint_uv: [0.0; 2],
+        }; 4]
+    };
+    let hand = [0, 51, 51, 0, 51].map(quad);
+    let mut added = Vec::new();
+    collect_hand_additive_runs(hand.as_flattened(), &mut added);
+    assert_eq!(added, [1..3, 4..5]);
+    let rest = |range| without_runs(range, &added).collect::<Vec<_>>();
+    assert_eq!(rest(0..5), [0..1, 3..4]);
+    assert_eq!(rest(2..4), [3..4]);
+    assert_eq!(without_runs(0..3, &[]).collect::<Vec<_>>(), [0..3]);
 }
