@@ -105,6 +105,23 @@ pub(in crate::game) fn grant_from<'a>(
     })
 }
 
+/// [`grant_from`] for `world_control` at the top of a manifest with no `[native]` section.
+fn top_level_grant<'a>(
+    caller: &str,
+    mut loaded: impl Iterator<Item = &'a horizon_mod_package::Manifest>,
+    disabled: impl Fn(&str) -> bool,
+) -> Option<String> {
+    loaded.find_map(|manifest| {
+        granted_name(
+            Some(caller),
+            &manifest.id,
+            &manifest.name,
+            manifest.native.is_none() && manifest.world_control,
+            disabled(&manifest.id),
+        )
+    })
+}
+
 impl Game<'_> {
     pub(in crate::game) fn title_state(&self) -> TitleState {
         if self.screen != Screen::Playing && !self.title_replacement_up() {
@@ -119,8 +136,20 @@ impl Game<'_> {
 
     /// The name the question shows for the calling mod, when its own manifest grants `world_control`: it asks by its
     /// manifest name. None when the caller is unidentified, or its manifest does not grant it.
-    fn world_control_mod(&self) -> Option<String> {
+    pub(in crate::game) fn world_control_mod(&self) -> Option<String> {
+        let caller = mod_api::content::crash::current_native_mod()?;
         self.native_grant(|native| native.world_control)
+            .or_else(|| self.top_level_world_control(caller))
+    }
+
+    /// The manifest name of the running mod `caller` when it has no `[native]` section and its
+    /// manifest declares `world_control` itself.
+    fn top_level_world_control(&self, caller: &str) -> Option<String> {
+        let native = self.mods.native.packages().iter().map(|p| &p.manifest);
+        let content = self.mods.selected.iter().map(|p| &p.package.manifest);
+        top_level_grant(caller, native.chain(content), |id| {
+            self.settings.mods.disabled.contains(id)
+        })
     }
 
     /// The manifest name of the calling mod when the native package the game loaded for it turns on the permission
@@ -237,6 +266,21 @@ mod tests {
             "id = 'clock'\nname = 'Clock Mod'\nversion = '1.0.0'\napi = '0.2'\nside = 'both'\ncapabilities = ['registries']\n[native]\ngame = '26.3'\nhorizon = '{0}'\nmixins = '{0}'\nworld_control = true\nlevel_reset = true\n",
             "a".repeat(40)
         )
+    }
+
+    #[test]
+    fn a_mod_without_a_native_section_is_granted_by_its_own_top_level_flag() {
+        let manifest = |id: &str, flag: &str| {
+            horizon_mod_package::Manifest::parse(&format!(
+                "id = '{id}'\nname = '{id} mod'\nversion = '1.0.0'\napi = '0.2'\nside = 'client'\ncapabilities = ['registries']\n{flag}"
+            ))
+            .unwrap()
+        };
+        let loaded = [manifest("joins", "world_control = true\n"), manifest("plain", "")];
+        let ask = |caller: &str, off: bool| top_level_grant(caller, loaded.iter(), |_| off);
+        assert_eq!(ask("joins", false).as_deref(), Some("joins mod"));
+        assert_eq!(ask("joins", true), None, "turned off");
+        assert_eq!(ask("plain", false), None, "another mod's flag grants nothing");
     }
 
     type Grant = fn(&horizon_mod_package::manifest::Native) -> bool;
