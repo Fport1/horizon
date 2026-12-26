@@ -2,8 +2,12 @@
 // has the shared maths), appended to terrain.wgsl after oit.wgsl.
 // The terrain's translucent layer, once per stage.
 fn oit_terrain_color(in: TerrainOut) -> vec4<f32> {
-    var color = sprite(in.uv, in.layer & 0x7fffu) * in.color;
+    let texel = sprite(in.uv, in.layer & 0x7fffu);
+    var color = texel * in.color;
     color = mix(globals.fog_color * vec4(1.0, 1.0, 1.0, color.a), color, in.visibility);
+    if globals.colored_count.w > 0u {
+        color = vec4(cone_lit(in, texel.rgb, color.rgb), color.a);
+    }
     if color.a < OIT_ALPHA_CUTOUT { discard; }
     return color;
 }

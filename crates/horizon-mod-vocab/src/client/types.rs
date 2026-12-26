@@ -1140,9 +1140,45 @@ pub struct ColoredLight {
     pub radius: f32,
     /// The light's strength.
     pub intensity: f32,
+    /// Shines only within this cone, a flashlight's or a spotlight's; `None` shines all around.
+    #[wire(since = 5, absent = None)]
+    pub cone: Option<LightCone>,
+}
+
+/// The cone a [`ColoredLight`] shines in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+#[derive(horizon_mod_api_macros::Wire)]
+pub struct LightCone {
+    /// Which way it points; its length doesn't matter.
+    pub direction: [f32; 3],
+    /// Degrees from the middle to where the light starts to fade.
+    pub inner: f32,
+    /// Degrees from the middle to its edge, at most 90.
+    pub outer: f32,
+}
+
+impl LightCone {
+    /// A cone towards `direction`, whole up to `inner` degrees from the middle and gone at
+    /// `outer`.
+    pub const fn new(direction: [f32; 3], inner: f32, outer: f32) -> Self {
+        Self {
+            direction,
+            inner,
+            outer,
+        }
+    }
 }
 
 impl ColoredLight {
+    /// The same light within `cone`: it may then reach 48 blocks with a strength up to 16, which
+    /// falls off with the distance as a lamp's does. The nearest eight cones are drawn, on solid
+    /// blocks by the pixel.
+    pub const fn with_cone(mut self, cone: LightCone) -> Self {
+        self.cone = Some(cone);
+        self
+    }
+
     /// A light at `at` in `rgb`, reaching `radius` blocks at strength `intensity`.
     pub const fn new(at: [f64; 3], rgb: u32, radius: f32, intensity: f32) -> Self {
         Self {
@@ -1150,6 +1186,7 @@ impl ColoredLight {
             rgb,
             radius,
             intensity,
+            cone: None,
         }
     }
 }

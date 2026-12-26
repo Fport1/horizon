@@ -13,26 +13,85 @@ use std::collections::HashMap;
 
 /// Lights the shaders read: `Globals.dynamic_lights` in gfx.rs, terrain.wgsl and entity.wgsl.
 pub const MAX: usize = 16;
+/// Coloured lights the shaders read: `Globals.colored_lights` in the same files. More than [`MAX`],
+/// since a decorated room has dozens in view; the shaders loop over the ones a frame sets.
+pub const MAX_COLORED: usize = 64;
 /// Camera-relative position and radius; RGB intensity in a second vec4. The shaders read it as a flat
-/// `array<vec4<f32>, 32>` (nested arrays need ARB_arrays_of_arrays, absent from GL below 4.3).
+/// `array<vec4<f32>, 128>` (nested arrays need ARB_arrays_of_arrays, absent from GL below 4.3).
 pub type Colored = [[f32; 4]; 2];
 
-/// Nearest validated native visual lights; never enters gameplay lighting.
+/// The cone lights of a frame, out of [`MAX_COLORED`]: solid terrain asks each at every pixel.
+pub const MAX_CONES: usize = 8;
+
+/// A cone light's axis (a unit vector) and the cosines of the angles from it where it starts to
+/// fade and where it ends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cone {
+    pub axis: glam::Vec3,
+    pub inner: f32,
+    pub outer: f32,
+}
+
+/// Two numbers from -1 to 1 in 12 bits each, a whole number an f32 holds exactly.
+fn pair(high: f32, low: f32) -> f32 {
+    let code = |v: f32| ((v.clamp(-1.0, 1.0) + 1.0) * 2047.0).round();
+    code(high) * 4096.0 + code(low)
+}
+
+/// A cone light as the shaders' `cone_light` reads it, told from a point light by a strength
+/// below zero.
+fn cone(rgb: u32, intensity: f32, cone: Cone) -> [f32; 4] {
+    let v = cone.axis;
+    let [x, y] = [v.x, v.y].map(|c| c / (v.x.abs() + v.y.abs() + v.z.abs()));
+    let sign = |c: f32| if c >= 0.0 { 1.0 } else { -1.0 };
+    let (x, y) = if v.z < 0.0 {
+        ((1.0 - y.abs()) * sign(x), (1.0 - x.abs()) * sign(y))
+    } else {
+        (x, y)
+    };
+    [
+        (rgb & 0xFF_FFFF) as f32,
+        pair(x, y),
+        pair(cone.outer, cone.inner),
+        -intensity,
+    ]
+}
+
+/// How many of a frame's `lights` are cones; [`select_colored`] puts them first.
+pub fn cones(lights: &[Colored]) -> u32 {
+    let first = lights.iter().take(MAX_CONES);
+    first.take_while(|[_, color]| color[3] < 0.0).count() as u32
+}
+
+/// A light source for [`select_colored`]: where it is, its RGB, reach and strength, and its cone.
+pub type ColoredSource = ([f64; 3], u32, f32, f32, Option<Cone>);
+
+/// Nearest validated native visual lights; never enters gameplay lighting. The nearest
+/// [`MAX_CONES`] cones come first.
 pub fn select_colored(
-    sources: impl Iterator<Item = ([f64; 3], u32, f32, f32)>,
+    sources: impl Iterator<Item = ColoredSource>,
     camera: DVec3,
 ) -> Vec<Colored> {
-    let mut nearest: Vec<_> = sources.collect();
-    nearest.sort_by(|a, b| {
-        (DVec3::from(a.0) - camera)
-            .length_squared()
-            .total_cmp(&(DVec3::from(b.0) - camera).length_squared())
-    });
-    nearest
+    let (mut cones, mut points): (Vec<_>, Vec<_>) = sources.partition(|s| s.4.is_some());
+    let nearest = |lights: &mut Vec<ColoredSource>| {
+        lights.sort_by(|a, b| {
+            (DVec3::from(a.0) - camera)
+                .length_squared()
+                .total_cmp(&(DVec3::from(b.0) - camera).length_squared())
+        });
+    };
+    nearest(&mut cones);
+    nearest(&mut points);
+    cones.truncate(MAX_CONES);
+    cones
         .into_iter()
-        .take(MAX)
-        .map(|(at, rgb, radius, intensity)| {
+        .chain(points)
+        .take(MAX_COLORED)
+        .map(|(at, rgb, radius, intensity, light)| {
             let at = (DVec3::from(at) - camera).as_vec3();
+            if let Some(light) = light {
+                return [[at.x, at.y, at.z, radius], cone(rgb, intensity, light)];
+            }
             [
                 [at.x, at.y, at.z, radius],
                 [
@@ -185,12 +244,50 @@ mod tests {
     #[test]
     fn colored_sources_are_camera_relative_and_bounded() {
         let lights = select_colored(
-            (0..20).map(|x| ([x as f64, 64.0, 0.0], 0xff8040, 5.0, 0.5)),
+            (0..80).map(|x| ([x as f64, 64.0, 0.0], 0xff8040, 5.0, 0.5, None)),
             DVec3::new(2.0, 64.0, 0.0),
         );
-        assert_eq!(lights.len(), MAX);
+        assert_eq!(lights.len(), MAX_COLORED);
         assert_eq!(lights[0][0][0], 0.0);
         assert_eq!(lights[0][1], [1.0, 128.0 / 255.0, 64.0 / 255.0, 0.5]);
+        assert_eq!(cones(&lights), 0);
+    }
+
+    /// Cones lead the list, at most eight, and what the shaders unpack is the axis and the edges
+    /// they were given.
+    #[test]
+    fn cones_lead_the_colored_lights_and_unpack_to_what_they_were() {
+        for axis in [[0.0, 0.0, 1.0], [0.6, -0.48, -0.64], [-1.0, 0.0, 0.0]] {
+            let light = Cone {
+                axis: glam::Vec3::from(axis),
+                inner: 0.95,
+                outer: 0.9,
+            };
+            let near = ([0.0; 3], 0xffffff, 5.0, 1.0, None);
+            let far = ([30.0, 0.0, 0.0], 0x102030, 40.0, 3.0, Some(light));
+            let lights = select_colored(
+                std::iter::once(near).chain(std::iter::repeat_n(far, 12)),
+                DVec3::ZERO,
+            );
+            assert_eq!((cones(&lights), lights.len()), (8, 9));
+            let [at, [rgb, dir, edges, strength]] = lights[0];
+            assert_eq!((at, rgb, strength), ([30.0, 0.0, 0.0, 40.0], 0x102030 as f32, -3.0));
+            // `cone_axis` of the shaders.
+            let unpack =
+                |code: f32| [(code / 4096.0).floor(), code % 4096.0].map(|c| c / 2047.0 - 1.0);
+            let [x, y] = unpack(dir);
+            let z = 1.0 - x.abs() - y.abs();
+            let sign = |c: f32| if c >= 0.0 { 1.0 } else { -1.0 };
+            let (x, y) = if z < 0.0 {
+                ((1.0 - y.abs()) * sign(x), (1.0 - x.abs()) * sign(y))
+            } else {
+                (x, y)
+            };
+            let got = glam::Vec3::new(x, y, z).normalize();
+            assert!(got.distance(light.axis) < 2e-3, "{got} for {axis:?}");
+            let [outer, inner] = unpack(edges);
+            assert!((outer - 0.9).abs() < 5e-4 && (inner - 0.95).abs() < 5e-4);
+        }
     }
 
     #[test]
