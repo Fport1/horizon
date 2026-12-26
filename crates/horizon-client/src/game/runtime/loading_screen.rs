@@ -145,8 +145,9 @@ fn create_window(
     fullscreen: bool,
     offscreen: bool,
 ) -> Result<Arc<Window>> {
-    let attributes =
-        horizon_client::window::with_icon(Window::default_attributes().with_title("Horizon"));
+    let attributes = horizon_client::window::with_icon(
+        Window::default_attributes().with_title(native_window_icon::window_title()),
+    );
     // Wayland names the window by its app id, which the horizon.desktop entry matches.
     #[cfg(target_os = "linux")]
     let attributes = winit::platform::wayland::WindowAttributesExtWayland::with_name(
@@ -193,9 +194,10 @@ impl Loading {
             _ => true,
         }
     }
-    /// The boot sound's volume. The sound is a Horizon extra; a fork without them boots silent.
+    /// The boot sound's volume. The sound is a Horizon extra; a fork without them boots silent,
+    /// but for a mod's own.
     pub(super) fn boot_volume(&self) -> f32 {
-        if cfg!(feature = "horizon-extras") {
+        if cfg!(feature = "horizon-extras") || horizon_client::boot_brand::shown().is_some() {
             self.settings.master_volume
         } else {
             0.0
@@ -242,6 +244,11 @@ impl Loading {
             }
         };
         drop(window_step);
+        if let Some(png) = horizon_client::boot_brand::shown().and_then(|b| b.icon.as_deref())
+            && !native_window_icon::put_icon(&window, png)
+        {
+            log::warn!("Horizon: the boot brand's icon does not decode");
+        }
         // The renderer takes seconds to build and winit's window sits white
         // until the first frame presents, so a thread draws the boot animation
         // on the CPU until the wgpu frames carry it on. GDI is unsafe:

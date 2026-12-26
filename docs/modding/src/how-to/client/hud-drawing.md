@@ -318,6 +318,42 @@ cannot start, for example when a real reload is underway. Its lifetime is
 bounded; Escape or the controller's Back action dismisses it and returns to the
 underlying settings screen. A preview does not reload resources or save settings.
 
+## Your own start of the game
+
+A mod that brands a whole modpack can dress the window from its first frame, before any mod runs.
+Put a `boot.json` in the mod's own namespace, `assets/<mod id>/boot.json`:
+
+```json
+{
+  "background": "#101420",
+  "bar_fill": "#85D7FF",
+  "bar_border": "#B4D8F5",
+  "bar_background": "#1A2234",
+  "images": [
+    { "sprite": "boot/logo", "height": 0.3, "fade_ms": 400 },
+    { "sprite": "boot/walker", "height": 0.15, "anchor": "bottom_right", "margin": 8, "frames": 2, "frame_ms": 200 }
+  ],
+  "sound": "boot",
+  "title": "My Pack",
+  "icon": "gui/boot_icon"
+}
+```
+
+Only `background` is required. It replaces Horizon's boot animation, and dresses the startup overlay and the
+overlay of a resource reload; `loading_overlay_style` still runs after it.
+
+- `images`: up to eight, from `textures/gui/sprites/<sprite>.png`, at most 1024 pixels a side. `height` is a part of
+  the window's smaller side, 0 to 1. `anchor` is `center` (the default), `top`, `bottom`, `top_left`, `top_right`,
+  `bottom_left` or `bottom_right`, `margin` GUI pixels away. `frames` stacked in one picture play in a loop.
+- `sound`: `sounds/<sound>.ogg`, played once at the Master volume, ten seconds at most. Without it the start is
+  silent.
+- `title` and `icon` (`textures/<icon>.png`) name the window until a mod calls `set_window_title` or
+  `set_window_icon`. The program file keeps its own icon.
+
+With several such mods the last one loaded is used, and a file with a mistake is logged and ignored. For the world's
+loading screens register a [dimension transition screen](../../reference/hook-notes.md), and for the saving
+screen use `closing_save_screen_draw`.
+
 ## World loading screen (native client)
 
 Implement `ModHooks::level_loading_style` to change the vanilla loading screen

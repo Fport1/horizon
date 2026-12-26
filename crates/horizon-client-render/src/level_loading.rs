@@ -1248,6 +1248,9 @@ fn draw_brand(
             let rect = [x as f32, y as f32, rw as f32, rh as f32];
             draw_styled_rect(batch, atlas, style, rect, color, logo_alpha);
         }
+        if let Some(brand) = crate::boot_brand::shown() {
+            brand.draw_images(batch, atlas, logo_alpha);
+        }
     }
     half_width
 }

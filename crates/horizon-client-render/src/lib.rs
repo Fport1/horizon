@@ -20,6 +20,7 @@ pub mod block_entity_cem;
 pub mod block_entity_render;
 pub mod block_sprites;
 pub mod block_states;
+pub mod boot_brand;
 pub mod border_render;
 pub mod breaking;
 pub mod brewing;

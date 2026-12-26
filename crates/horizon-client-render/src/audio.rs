@@ -2296,8 +2296,8 @@ fn prepare_audio_thread() {
 /// the file is missing (resources not prepared yet).
 #[cfg(feature = "audio")]
 pub fn play_once(
-    root: std::path::PathBuf,
-    path: &'static str,
+    source: ResourceSource,
+    path: String,
     volume: f32,
     seconds: f32,
     device: String,
@@ -2308,9 +2308,8 @@ pub fn play_once(
         return;
     }
     std::thread::spawn(move || {
-        let source = ResourceSource::directory(root);
         let Some((samples, rate, channels)) =
-            decode(&source, path, DecodeLimits::STATIC, None, || false)
+            decode(&source, &path, DecodeLimits::STATIC, None, || false)
         else {
             log::info!("Horizon: boot sound skipped, {path} is not prepared yet");
             return;
@@ -2395,7 +2394,7 @@ pub fn play_once(
     });
 }
 #[cfg(not(feature = "audio"))]
-pub fn play_once(_: std::path::PathBuf, _: &'static str, _: f32, _: f32, _: String) {}
+pub fn play_once(_: ResourceSource, _: String, _: f32, _: f32, _: String) {}
 /// Why the game should not open an output, if it should not:
 /// `HORIZON_NO_AUDIO`, or a virtual screen (`vscreen`), where agents and
 /// harnesses run the game and must stay off the user's speakers.

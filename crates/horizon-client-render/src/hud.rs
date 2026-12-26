@@ -1356,7 +1356,14 @@ impl HudAtlas {
     /// transparent black. Nothing from a pack: the boot screen draws with
     /// the theme's bundled faces, so the font here has no sheets to read.
     pub fn boot() -> Self {
-        let (width, height) = (1024, 1024);
+        Self::boot_with(&[])
+    }
+    /// [`Self::boot`]'s atlas with a mod's `pictures` for the boot screen under its glyphs, each
+    /// at most as wide as it.
+    pub fn boot_with(pictures: &[crate::boot_brand::Picture]) -> Self {
+        let width = 1024;
+        let glyph_end = 1024;
+        let height = glyph_end + pictures.iter().map(|p| p.height).sum::<u32>();
         let text_rows = 512;
         let glyph_top = text_rows + 4;
         let mut pixels = vec![0u8; (width * height * 4) as usize];
@@ -1382,6 +1389,17 @@ impl HudAtlas {
             "horizon/ui-text".into(),
             rect(0, 0, width, text_rows, width, text_rows),
         );
+        let mut top = glyph_end;
+        for picture in pictures {
+            let (w, h) = (picture.width, picture.height);
+            let row = (w * 4) as usize;
+            for (y, from) in (top..).zip(picture.pixels.chunks_exact(row)) {
+                let at = (y * width * 4) as usize;
+                pixels[at..at + row].copy_from_slice(from);
+            }
+            sprites.insert(picture.name.clone(), rect(0, top, w, top + h, w, h));
+            top += h;
+        }
         let white = sprites["horizon/white"];
         Self {
             pictures: Default::default(),
@@ -1391,7 +1409,7 @@ impl HudAtlas {
                 &sprites,
                 &pixels,
                 (width, height),
-                (glyph_top, height - glyph_top),
+                (glyph_top, glyph_end - glyph_top),
                 white,
             ),
             material_maps: Default::default(),

@@ -10,6 +10,7 @@
 //! `id`. Clicks run the same layout with [`Ui::dry`] and read [`Ui::hit`]: one
 //! function draws and hit-tests, so they never disagree.
 use crate::hud::{HudAtlas, HudBatch, Rect};
+use crate::resource_source::ResourceSource;
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
 use std::{cell::RefCell, collections::HashMap, path::Path};
 
@@ -761,23 +762,33 @@ static BOOT_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock
 /// Its sound, the player's own Minecraft beacon activation from the prepared resources at
 /// `root`, starts with the first frame at `volume` (the master volume, 0..1) on the output
 /// named `device` (the player's pick; empty for the system default).
+/// A mod's brand (`boot_brand`) is drawn and heard in its place.
 pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, volume: f32, root: &Path, device: &str) {
+    let brand = crate::boot_brand::shown();
     let t = BOOT_START
         .get_or_init(|| {
             if volume > 0.0 {
-                crate::audio::play_once(
-                    root.to_owned(),
-                    BOOT_SOUND,
-                    volume,
-                    3.0,
-                    device.to_owned(),
-                );
+                let own = || (ResourceSource::directory(root.to_owned()), BOOT_SOUND.into());
+                // A mod's brand without a sound starts silent.
+                let sound = brand.map_or_else(|| Some(own()), |brand| brand.sound.clone());
+                if let Some((source, path)) = sound {
+                    crate::audio::play_once(
+                        source,
+                        path,
+                        volume,
+                        if brand.is_some() { 10.0 } else { 3.0 },
+                        device.to_owned(),
+                    );
+                }
             }
             std::time::Instant::now()
         })
         .elapsed()
         .as_secs_f32();
-    draw_boot_at(atlas, batch, t);
+    match brand {
+        Some(brand) => brand.draw(batch, atlas),
+        None => draw_boot_at(atlas, batch, t),
+    }
 }
 
 /// Draws the boot screen on the CPU, for the window while the renderer is still being built.
@@ -790,7 +801,9 @@ pub struct BootPainter {
 impl Default for BootPainter {
     fn default() -> Self {
         Self {
-            atlas: HudAtlas::boot(),
+            atlas: HudAtlas::boot_with(
+                crate::boot_brand::shown().map_or(&[], |brand| &brand.pictures),
+            ),
             frame: Vec::new(),
         }
     }
@@ -857,14 +870,17 @@ impl BootPainter {
                 for x in clip(x0, width)..clip(x1, width) {
                     let u = u0 + (u1 - u0) * (x as f32 + 0.5 - x0) / (x1 - x0);
                     let tx = ((u * aw as f32) as usize).min(aw - 1);
-                    // Every texel here is white: only its coverage matters.
-                    let coverage = u32::from(self.atlas.pixels[(ty * aw + tx) * 4 + 3]);
-                    let a = coverage * (color >> 24) / 255;
+                    // White for the glyphs and fills; a mod's pictures have colours.
+                    let at = (ty * aw + tx) * 4;
+                    let texel = |i: usize| u32::from(self.atlas.pixels[at + i]);
+                    let a = texel(3) * (color >> 24) / 255;
+                    let lit = |i: usize| (color >> (8 * i) & 0xFF) * texel(i) / 255;
+                    let (red, green, blue) = (lit(0), lit(1), lit(2));
                     let under = &mut self.frame[y * width + x];
                     let blend = |over: u32, shift: u32| {
-                        (((over & 0xFF) * a + (*under >> shift & 0xFF) * (255 - a)) / 255) << shift
+                        ((over * a + (*under >> shift & 0xFF) * (255 - a)) / 255) << shift
                     };
-                    *under = blend(color, 16) | blend(color >> 8, 8) | blend(color >> 16, 0);
+                    *under = blend(red, 16) | blend(green, 8) | blend(blue, 0);
                 }
             }
         }
@@ -994,7 +1010,8 @@ fn draw_boot_at(atlas: &HudAtlas, batch: &mut HudBatch, t: f32) {
 /// The console's newest lines at the bottom left, wrapping within half the screen.
 /// Grow upwards only into the space below the animation, not over its letters or tagline.
 pub fn draw_boot_log(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
-    if logs.is_empty() {
+    // A mod's brand is the whole screen.
+    if logs.is_empty() || crate::boot_brand::shown().is_some() {
         return;
     }
     let mut ui = Ui::new(atlas, batch, (0.0, 0.0));
@@ -1290,6 +1307,35 @@ mod tests {
                 .all(|[r, _, b]| b <= r + 0x20)
         );
         reset_atlas();
+    }
+
+    #[test]
+    fn a_mods_picture_keeps_its_colours_before_the_renderer_is_up() {
+        let atlas = HudAtlas::boot_with(&[crate::boot_brand::Picture {
+            name: "pack:gui/sprites/man".into(),
+            width: 1,
+            height: 1,
+            pixels: vec![200, 100, 50, 255],
+        }]);
+        let rect = atlas.sprites["pack:gui/sprites/man"];
+        let mut painter = BootPainter {
+            atlas,
+            frame: Vec::new(),
+        };
+        let size = [64, 64];
+        let mut batch = HudBatch::scratch(size);
+        let (w, h) = (batch.width, batch.height);
+        batch.quad(
+            [[0.0, 0.0], [0.0, h], [w, h], [w, 0.0]],
+            [
+                [rect.u0, rect.v0],
+                [rect.u0, rect.v1],
+                [rect.u1, rect.v1],
+                [rect.u1, rect.v0],
+            ],
+            0xFFFF_FFFF,
+        );
+        assert_eq!(painter.rasterize(size, &batch)[32 * 64 + 32], 0x00C8_6432);
     }
 
     #[test]
