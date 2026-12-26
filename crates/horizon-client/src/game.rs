@@ -9600,6 +9600,7 @@ impl Game<'_> {
             let mut cloud_color = sky.cloud_color;
             self.native_compute_cloud_color(alpha as f32, camera.to_array(), &mut cloud_color);
             sky.cloud_color = horizon_client::clouds::accepted_color(sky.cloud_color, cloud_color);
+            self.mod_lightmap(&sky, alpha as f32);
             self.client_particle_geometry(camera, alpha, fov_degrees, &mut entities);
         }
         let mut world_geometry = self.world_geometry.take().expect("view storage");

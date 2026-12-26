@@ -1871,6 +1871,21 @@ fn lightmap_table(
     pixels
 }
 
+/// The lightmap texture of a mod's 256 `colors` (`Renderer::set_lightmap_colors`), clamped to
+/// 0..=1; none when one isn't finite or their number is another.
+fn mod_lightmap_pixels(colors: &[[f32; 3]]) -> Option<[u8; 16 * 16 * 4]> {
+    if colors.len() != 16 * 16 || !colors.iter().flatten().all(|c| c.is_finite()) {
+        return None;
+    }
+    let mut pixels = [255; 16 * 16 * 4];
+    for (pixel, color) in pixels.chunks_exact_mut(4).zip(colors) {
+        for (to, from) in pixel.iter_mut().zip(color) {
+            *to = (from.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+    Some(pixels)
+}
+
 /// Exact bit-pattern key for `Renderer::update_lightmap`'s inputs. Skipping
 /// the 256-texel recompute on unchanged frames keeps high-FPS frames free of
 /// redundant lightmap math (fullbright still invalidates via its own bool).
@@ -2425,6 +2440,8 @@ pub struct Renderer {
     lightmap_uploaded: bool,
     /// Inputs of the last lightmap computation, to skip 256-texel recompute on unchanged frames.
     lightmap_key: Option<LightmapKey>,
+    /// A mod's lightmap for this frame (`set_lightmap_colors`), in place of the CPU's.
+    mod_lightmap: Option<Box<[u8; 16 * 16 * 4]>>,
     /// A window frame was given up after it recorded uploads (#13624): the next one uploads
     /// what is uploaded only when it changes again (`upload_again`).
     frame_lost: bool,
@@ -6021,6 +6038,7 @@ impl Renderer {
             shrink_gate: ShrinkGate::default(),
             lightmap_uploaded: false,
             lightmap_key: None,
+            mod_lightmap: None,
             frame_lost: false,
             given_up: 0,
             handed_off: false,
@@ -9033,6 +9051,13 @@ impl Renderer {
         flicker: f32,
         boss_darken: f32,
     ) {
+        if let Some(pixels) = self.mod_lightmap.as_deref().filter(|_| !self.fullbright) {
+            let pixels = *pixels;
+            // The next frame of the renderer's own is built again.
+            self.lightmap_key = None;
+            self.upload_lightmap(encoder, pixels);
+            return;
+        }
         // A resource pack's core/lightmap draws the texture on the GPU
         // (`RenderPipelines.LIGHTMAP`, `Lightmap.render`), a fullbright pack's
         // lightmap shader among them. During a shader draw the debug table
@@ -9122,9 +9147,12 @@ impl Renderer {
                 boss_darken,
             )
         };
-        // The lightmap changes with the time of day, flicker and effects,
-        // not every frame: upload only what differs from the texture.
         self.lightmap_key = Some(key);
+        self.upload_lightmap(encoder, pixels);
+    }
+    /// The lightmap changes with the time of day, flicker and effects, not every frame: uploads
+    /// `pixels` only when they differ from the texture.
+    fn upload_lightmap(&mut self, encoder: &mut wgpu::CommandEncoder, pixels: [u8; 16 * 16 * 4]) {
         if !Self::cpu_lightmap_needs_upload(
             &pixels,
             &self.lightmap_pixels,
@@ -9147,6 +9175,37 @@ impl Renderer {
         self.lightmap_pixels = pixels;
         self.lightmap_uploaded = true;
         self.lightmap_from_cpu = true;
+    }
+    /// The colours the CPU's lightmap has with these inputs (`Frame`'s), by sky light then block
+    /// light, for a mod to change (`set_lightmap_colors`). `None` where it has none of its own:
+    /// fullbright, or a resource pack's `core/lightmap` shader.
+    pub fn lightmap_colors(
+        &self,
+        sky: &Sky,
+        darkness: (f32, f32),
+        night_vision: f32,
+        flicker: f32,
+        boss_darken: f32,
+    ) -> Option<Vec<[f32; 3]>> {
+        if self.fullbright || self.pack_lightmap.is_some() {
+            return None;
+        }
+        let pixels = Self::cpu_lightmap_pixels(
+            self.light_palettes.as_deref(),
+            sky,
+            darkness.1,
+            (self.gamma - darkness.0).max(0.0),
+            night_vision,
+            flicker,
+            boss_darken,
+        );
+        let color = |p: &[u8]| [p[0], p[1], p[2]].map(|c| f32::from(c) / 255.0);
+        Some(pixels.chunks_exact(4).map(color).collect())
+    }
+    /// Lights the next frames with a mod's `colors`, as `lightmap_colors` orders them; `None`,
+    /// or a list that isn't 256 finite colours, gives the renderer its own back.
+    pub fn set_lightmap_colors(&mut self, colors: Option<&[[f32; 3]]>) {
+        self.mod_lightmap = colors.and_then(mod_lightmap_pixels).map(Box::new);
     }
     /// The LabPBR maps native shader packs bind (`stages.rs` `horizon_block_pbr`): the one array
     /// while they fit one; past the device's layers per array, every array stacked down one
