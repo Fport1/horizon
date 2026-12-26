@@ -955,6 +955,8 @@ impl Game<'_> {
         let Some(hidden) = pre else {
             return;
         };
+        // Where a mod's `render_living_pose` moved its body.
+        let _pose = self.mod_render_pose(m, true, alpha as f32);
         // What it wears and holds as a mod's `render_worn_equipment` lets it be drawn: its
         // armour, wings, held and head items read it; the screens' previews don't.
         let _equipment = self.mod_render_equipment(m, true, alpha as f32);

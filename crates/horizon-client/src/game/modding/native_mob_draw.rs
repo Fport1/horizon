@@ -55,6 +55,7 @@ struct EntityFrame {
     listened: MobRenderHooks,
     equipment: bool,
     tint: bool,
+    pose: bool,
     model_posed: bool,
     canceled: FxHashSet<u32>,
     mob_states: FxHashMap<(usize, usize, u32, u32), EntityRenderState>,
@@ -77,11 +78,13 @@ pub(in crate::game) fn begin_entity_frame() {
     super::native_thing_draw::begin_entity_frame();
     let equipment = mod_api::__private::listened(HookId::RenderWornEquipment);
     let tint = mod_api::__private::listened(HookId::RenderLivingTint);
+    let pose = mod_api::__private::listened(HookId::RenderLivingPose);
     let model_posed = mod_api::__private::listened(HookId::LivingModelPosed);
     FRAME.with_borrow_mut(|frame| {
         frame.listened = hooks;
         frame.equipment = equipment;
         frame.tint = tint;
+        frame.pose = pose;
         frame.model_posed = model_posed;
         frame.canceled.clear();
         frame.mob_states.clear();
@@ -132,9 +135,9 @@ pub(super) fn entity_render_state(m: &Mob, id: u32, partial: f32) -> EntityRende
 
 /// The pose a mod's mob model starts from: at the feet, `at` (relative to the
 /// camera), turned with the body so +z is the way it faces, +x its left and +y
-/// up, in blocks.
+/// up, in blocks. It is moved with the body (`render_living_pose`).
 pub(super) fn mob_pose(at: DVec3, body_yaw: f32) -> Mat4 {
-    Mat4::from_translation(at.as_vec3()) * Mat4::from_rotation_y((-body_yaw).to_radians())
+    render::body_origin(at.as_vec3()) * Mat4::from_rotation_y((-body_yaw).to_radians())
 }
 
 impl Game<'_> {
@@ -322,6 +325,24 @@ impl Game<'_> {
         let mut tint = u32::MAX;
         self.native_render_living_tint(&entity, &mut tint);
         (tint != u32::MAX).then(|| render::ModelTintScope::enter(tint))
+    }
+    /// Where the mods' `render_living_pose` moved `mob`'s body, asked after its pre hooks didn't
+    /// cancel (`local` marks this window's own player): a scope that draws all of it there until
+    /// it is dropped, or None when no mod listens or none moved it.
+    pub(super) fn mod_render_pose(
+        &self,
+        mob: &Mob,
+        local: bool,
+        partial: f32,
+    ) -> Option<render::BodyPoseScope> {
+        // Every mob in view each frame: only when a mod listens.
+        if !FRAME.with_borrow(|frame| frame.pose) {
+            return None;
+        }
+        let entity = mob_render(mob, render_id(mob.id, local, self.own_entity_id()), partial);
+        let (mut offset, mut rotation) = ([0.0; 3], [0.0, 0.0, 0.0, 1.0]);
+        self.native_render_living_pose(&entity, &mut offset, &mut rotation);
+        render::BodyPoseScope::enter(offset, rotation)
     }
     /// Enables `living_model_posed` for living models posed while the returned scope is held,
     /// returning `None` when no mod listens so the no-mod path allocates nothing.
