@@ -1,0 +1,3 @@
+ids = ["hook:window_close_request", "type:WindowCloseRequestEvent"]
+why = "A mod could not tell that the player was closing the window, so it could neither warn of unsaved work nor ask them to leave from its own screen."
+migrate = "Additive."
