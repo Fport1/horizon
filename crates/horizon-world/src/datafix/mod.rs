@@ -26,6 +26,7 @@ mod fixes_old;
 mod items;
 pub mod json;
 pub mod progress;
+pub mod renames;
 pub mod schema;
 mod single;
 mod tables;
@@ -254,6 +255,7 @@ pub fn update(root: Ty, data: &mut Tag, from: i32, to: i32) {
     if from >= to {
         return;
     }
+    renames::apply(data, from);
     let from_key = key(from.max(0) as u32, 0);
     let to_version = to as u32;
     // The data is read once with the schema of its version (its read hooks)...

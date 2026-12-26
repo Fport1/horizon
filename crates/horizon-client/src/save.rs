@@ -3713,14 +3713,12 @@ fn upgrade_record<'a>(
 ) -> Result<()> {
     use horizon_world::datafix::{self, schema::Ty};
     let default = if folder == Folder::Poi { 1945 } else { -1 };
-    let version = number(record.tag.get("DataVersion")).unwrap_or(default);
-    if version >= i64::from(WORLD_DATA_VERSION) {
+    if number(record.tag.get("DataVersion")).unwrap_or(default) >= i64::from(WORLD_DATA_VERSION) {
         if folder == Folder::Entities {
             crate::world_import::entity_data(&mut record.tag);
         }
         return Ok(());
     }
-    crate::world_import::rename(&mut record.tag, version);
     let context = match folder {
         Folder::Region => match context() {
             Some(c) => Some(c),
@@ -5444,12 +5442,10 @@ fn saved_data_type_of(path: &Path) -> Option<horizon_world::datafix::schema::Ty>
         })
 }
 fn upgrade_tag(tag: &mut Tag, default: i64, what: &str, fix: impl FnOnce(&mut Tag)) {
-    let version = number(tag.get("DataVersion")).unwrap_or(default);
-    if version >= i64::from(WORLD_DATA_VERSION) {
+    if number(tag.get("DataVersion")).unwrap_or(default) >= i64::from(WORLD_DATA_VERSION) {
         return;
     }
     let mut fixed = tag.clone();
-    crate::world_import::rename(&mut fixed, version);
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fix(&mut fixed))) {
         Ok(()) => {
             put(&mut fixed, "DataVersion", Tag::Int(WORLD_DATA_VERSION));

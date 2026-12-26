@@ -1223,7 +1223,7 @@ A world names a mod's blocks, items and entities by id, and an entity's Java cla
 ```
 
 `ids` renames blocks, items, entity types, biomes, enchantments and any other id a record holds, as a value or as a
-key, in chunks, entities, players and saved data. It runs before the game upgrades the record, so an id that became
+key, in chunks, entities, players and saved data. It runs before the game upgrades them, a whole world at once or a chunk alone, so an id that became
 vanilla's is upgraded as vanilla's. Only records saved before `before_data_version` are looked through, and a record
 that was read is saved at the current one, so this costs a world its first load and nothing after. A rename between two
 versions of a mod for the same Minecraft version is out of its reach. An old id must be in the mod's namespaces; the new
