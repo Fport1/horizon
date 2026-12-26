@@ -1290,13 +1290,14 @@ pub const DYE_COLORS: [&str; 16] = [
 /// the vanilla entity types a mod's type may copy: thrown item
 /// projectiles (`ThrowableItemProjectile`), then living mobs
 /// ([`LIVING_TEMPLATES`]).
-pub const ENTITY_TEMPLATES: [&str; 47] = [
+pub const ENTITY_TEMPLATES: [&str; 51] = [
     "minecraft:snowball",
     "minecraft:blaze",
     "minecraft:bogged",
     "minecraft:breeze",
     "minecraft:cat",
     "minecraft:cave_spider",
+    "minecraft:cow",
     "minecraft:creaking",
     "minecraft:creeper",
     "minecraft:drowned",
@@ -1309,8 +1310,10 @@ pub const ENTITY_TEMPLATES: [&str; 47] = [
     "minecraft:giant",
     "minecraft:guardian",
     "minecraft:hoglin",
+    "minecraft:horse",
     "minecraft:husk",
     "minecraft:illusioner",
+    "minecraft:iron_golem",
     "minecraft:magma_cube",
     "minecraft:parched",
     "minecraft:parrot",
@@ -1318,6 +1321,7 @@ pub const ENTITY_TEMPLATES: [&str; 47] = [
     "minecraft:piglin",
     "minecraft:piglin_brute",
     "minecraft:pillager",
+    "minecraft:polar_bear",
     "minecraft:ravager",
     "minecraft:shulker",
     "minecraft:silverfish",
@@ -1350,13 +1354,16 @@ pub const ENTITY_TEMPLATES: [&str; 47] = [
 /// beside the neutral wandering trader (whose behaviour is all goals, which a
 /// native mod can replace with `register_goals`) and villager (whose is its
 /// brain), and the tameable cat, parrot and wolf (`TamableAnimal`): a type
-/// copying one tames, sits and follows its owner.
-pub const LIVING_TEMPLATES: [&str; 46] = [
+/// copying one tames, sits and follows its owner. The cow, horse, polar bear and
+/// iron golem are the animals and golem a type can be made of: a horse type is
+/// tamed, saddled and ridden, a golem type guards its village.
+pub const LIVING_TEMPLATES: [&str; 50] = [
     "minecraft:blaze",
     "minecraft:bogged",
     "minecraft:breeze",
     "minecraft:cat",
     "minecraft:cave_spider",
+    "minecraft:cow",
     "minecraft:creaking",
     "minecraft:creeper",
     "minecraft:drowned",
@@ -1369,8 +1376,10 @@ pub const LIVING_TEMPLATES: [&str; 46] = [
     "minecraft:giant",
     "minecraft:guardian",
     "minecraft:hoglin",
+    "minecraft:horse",
     "minecraft:husk",
     "minecraft:illusioner",
+    "minecraft:iron_golem",
     "minecraft:magma_cube",
     "minecraft:parched",
     "minecraft:parrot",
@@ -1378,6 +1387,7 @@ pub const LIVING_TEMPLATES: [&str; 46] = [
     "minecraft:piglin",
     "minecraft:piglin_brute",
     "minecraft:pillager",
+    "minecraft:polar_bear",
     "minecraft:ravager",
     "minecraft:shulker",
     "minecraft:silverfish",

@@ -2182,7 +2182,8 @@ impl Game<'_> {
 /// skeleton with 30 health), `ruby:kelpie` (a drowned with 26 health),
 /// `ruby:settler` (a villager as it is), `ruby:merchant` (a wandering trader),
 /// the tameable `ruby:hound`, `ruby:tabby` and `ruby:macaw` (a wolf, a cat and
-/// a parrot) and `ruby:bolt` (a thrown snowball, not a mob).
+/// a parrot), `ruby:elk` (a horse), `ruby:guard` (an iron golem) and
+/// `ruby:bolt` (a thrown snowball, not a mob).
 #[cfg(test)]
 pub(super) fn living_mod_types()
 -> std::collections::HashMap<String, std::sync::Arc<horizon_client::mobs::MobType>> {
@@ -2202,6 +2203,10 @@ pub(super) fn living_mod_types()
         r#""width":0.6,"height":0.7,"eye_height":0.35,"category":"creature","fire_immune":false"#;
     let parrot =
         r#""width":0.5,"height":0.9,"eye_height":0.54,"category":"creature","fire_immune":false"#;
+    let horse =
+        r#""width":1.39648,"height":1.6,"eye_height":1.52,"category":"creature","fire_immune":false"#;
+    let golem =
+        r#""width":1.4,"height":2.7,"eye_height":2.295,"category":"misc","fire_immune":false"#;
     let table = format!(
         r#"{{"minecraft:zombie":{{{zombie},"attributes":{{"minecraft:max_health":20.0,"minecraft:movement_speed":0.23000000417232513}}}},
         "minecraft:skeleton":{{{skeleton},"attributes":{{"minecraft:max_health":20.0,"minecraft:movement_speed":0.25}}}},
@@ -2211,6 +2216,10 @@ pub(super) fn living_mod_types()
         "minecraft:wolf":{{{wolf},"attributes":{{"minecraft:max_health":8.0,"minecraft:movement_speed":0.30000001192092896}}}},
         "minecraft:cat":{{{cat},"attributes":{{"minecraft:max_health":10.0,"minecraft:movement_speed":0.30000001192092896}}}},
         "minecraft:parrot":{{{parrot},"attributes":{{"minecraft:max_health":6.0,"minecraft:movement_speed":0.20000000298023224}}}},
+        "minecraft:horse":{{{horse},"attributes":{{"minecraft:max_health":53.0,"minecraft:movement_speed":0.22499999403953552}}}},
+        "minecraft:iron_golem":{{{golem},"attributes":{{"minecraft:max_health":100.0,"minecraft:movement_speed":0.25}}}},
+        "ruby:elk":{{{horse},"attributes":{{"minecraft:max_health":53.0,"minecraft:movement_speed":0.22499999403953552}},"template":"minecraft:horse"}},
+        "ruby:guard":{{{golem},"attributes":{{"minecraft:max_health":100.0,"minecraft:movement_speed":0.25}},"template":"minecraft:iron_golem"}},
         "minecraft:snowball":{{"width":0.25,"height":0.25,"eye_height":0.0,"category":"misc","fire_immune":false}},
         "ruby:ghoul":{{{zombie},"attributes":{{"minecraft:max_health":40.0,"minecraft:movement_speed":0.23000000417232513}},"template":"minecraft:zombie"}},
         "ruby:archer":{{{skeleton},"attributes":{{"minecraft:max_health":30.0,"minecraft:movement_speed":0.25}},"template":"minecraft:skeleton"}},
@@ -2708,6 +2717,44 @@ mod tests {
                 )
             );
         }
+    }
+
+    /// A content mod's horse type keeps its owner, saddle, temper and coat, and its iron golem
+    /// type who built it, under their own ids.
+    #[test]
+    fn a_mods_horse_and_iron_golem_types_save_and_load_their_own_fields() {
+        use horizon_client::entity_nbt::{mob_from_nbt, mob_to_nbt};
+        use horizon_client::mobs::{Mob, Species};
+        use horizon_core::geometry::Vec3;
+        let types = living_mod_types();
+        let through = |mob: &Mob| {
+            let tag = mob_to_nbt(mob, [0, 0, 0, 1], None, None, |_| None);
+            mob_from_nbt(&tag, &types, 2, None).expect("it loads back")
+        };
+        let mut elk = Mob::new(1, types["ruby:elk"].clone(), Vec3::ZERO, 0.0);
+        elk.extra.tame = true;
+        elk.extra.owner = Some([1, 2, 3, 4]);
+        elk.extra.equine_temper = 40;
+        (elk.extra.variant, elk.extra.variant2) = (3, 2);
+        let saddle = horizon_client::items::ItemStack::new("minecraft:saddle", 1);
+        let slot = horizon_items::equipment::SADDLE;
+        elk.extra.set_slot_stack(slot, Some(saddle));
+        let loaded = through(&elk);
+        assert_eq!((loaded.kind.id.as_str(), loaded.species()), ("ruby:elk", Species::Horse));
+        assert!(loaded.extra.tame);
+        assert_eq!(loaded.extra.owner, elk.extra.owner);
+        assert_eq!(loaded.extra.equine_temper, 40);
+        assert_eq!((loaded.extra.variant, loaded.extra.variant2), (3, 2));
+        assert!(loaded.extra.slot_stack(slot).is_some(), "the saddle");
+
+        let mut guard = Mob::new(1, types["ruby:guard"].clone(), Vec3::ZERO, 0.0);
+        guard.extra.player_created = true;
+        let loaded = through(&guard);
+        assert_eq!(
+            (loaded.kind.id.as_str(), loaded.species()),
+            ("ruby:guard", Species::IronGolem)
+        );
+        assert!(loaded.extra.player_created);
     }
 
     /// A mod's declared attribute set (arismoko/horizon#845, `EntityAttributeCreationEvent`)

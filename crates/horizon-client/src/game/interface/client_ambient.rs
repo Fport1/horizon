@@ -98,7 +98,7 @@ impl Game<'_> {
         // tick in five while it moves at all, in water or not, drawn from the
         // golem's own random as its client copy's Entity.baseTick does.
         for (i, m) in self.mobs.iter_mut().enumerate() {
-            if &*m.kind.id != "minecraft:iron_golem" {
+            if m.species() != Species::IronGolem {
                 continue;
             }
             let movement = m.position.subtract(m.previous);
@@ -113,7 +113,7 @@ impl Game<'_> {
         // never does (`!isSpectator()`). `Rabbit` overrides it to false (its
         // hop event draws its own), and the iron golem's own branch is above.
         for (i, m) in self.mobs.iter().enumerate() {
-            if &*m.kind.id == "minecraft:iron_golem" || m.species() == Species::Rabbit {
+            if m.species() == Species::IronGolem || m.species() == Species::Rabbit {
                 continue;
             }
             // A client copy's fluids aren't known here: none where it stands.
