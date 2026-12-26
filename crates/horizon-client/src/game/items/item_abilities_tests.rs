@@ -39,6 +39,47 @@ impl Hooks for Mod {
     }
 }
 
+#[test]
+fn parts_let_other_boots_walk_on_powder_snow_and_a_dry_trident_launch() {
+    crate::game::in_own_process(
+        "game::item_abilities_tests::parts_let_other_boots_walk_on_powder_snow_and_a_dry_trident_launch",
+        || {
+            let part = |item, grants, denies| Abilities {
+                item,
+                grants,
+                denies,
+            };
+            let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+                "abilities",
+                Box::new(Mod(vec![
+                    part("minecraft:iron_boots", &[ability::POWDER_SNOW_WALK], &[]),
+                    part("minecraft:leather_boots", &[], &[ability::POWDER_SNOW_WALK]),
+                    part("minecraft:trident", &[ability::TRIDENT_RIPTIDE], &[]),
+                ])),
+            )]
+            .into();
+            mod_platform::testing::with_mods(mods, || {
+                crate::game::native_entity_refs::tests::with_game(|game| {
+                    field(game);
+                    let position = Vec3::new(0.5, 66.0, 0.5);
+                    game.player =
+                        Some(super::PlayerMotion::new(game.motion, position).unwrap());
+                    let walks = |game: &Game<'_>, boots: &str| {
+                        let boots = Some(ItemStack::new(boots, 1));
+                        game.walks_on_powder_snow(&[None, None, None, boots])
+                    };
+                    assert!(walks(game, "minecraft:iron_boots"));
+                    assert!(!walks(game, "minecraft:leather_boots"), "denied");
+                    assert!(!walks(game, "minecraft:golden_boots"));
+                    assert!(!game.in_water_or_rain());
+                    assert!(game.may_riptide(&ItemStack::new("minecraft:trident", 1)));
+                    assert!(!game.may_riptide(&ItemStack::new("minecraft:stick", 1)));
+                });
+            });
+        },
+    );
+}
+
 /// A serving level with one chunk of air and a pumpkin at (4, 64, 4).
 fn field(game: &mut Game<'_>) {
     game.options.dedicated = Some(Vec::new());
@@ -544,10 +585,10 @@ fn parts_answer_the_abilities_at_every_site_isolated() {
                 "granted firestarter_light stack must survive priming TNT in survival"
             );
 
-            // 4. host.item_abilities() returns all 14 ability names, sorted.
+            // 4. host.item_abilities() returns all 16 ability names, sorted.
             let abilities = seen_abilities.lock().unwrap().clone();
             assert_eq!(abilities, ability::names());
-            assert_eq!(abilities.len(), 14);
+            assert_eq!(abilities.len(), 16);
             let mut sorted = abilities.clone();
             sorted.sort();
             assert_eq!(abilities, sorted);

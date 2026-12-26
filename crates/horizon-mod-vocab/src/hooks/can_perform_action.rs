@@ -9,7 +9,7 @@ pub trait Hooks {
     /// (`#minecraft:swords` sweeps, `#minecraft:douses_campfires` douses), or the
     /// stack's component (`blocks_attacks`, a shield's, blocks); set it either
     /// way and the stack grants or loses the ability. `host.item_abilities()`
-    /// lists all 14 ability names the game asks, sorted.
+    /// lists all 16 ability names the game asks, sorted.
     ///
     /// Asked where vanilla checks the item for an action:
     /// - `brush_brush`: brushing an armadillo (`Armadillo.mobInteract`, server and client prediction).
@@ -18,6 +18,9 @@ pub trait Hooks {
     ///   (via `ToolAbility::FirestarterLight` and `block_tool_modification`).
     /// - `fishing_rod_cast`: keeping a cast fishing hook alive (`FishingHook.shouldStopFishing`),
     ///   picking the cast rod hand, and another player's cast rod hand.
+    /// - `powder_snow_walk`: a player's boots keeping it on top of powder snow
+    ///   (`PowderSnowBlock.canEntityWalkOnPowderSnow`, server and client prediction; NeoForge's
+    ///   `canWalkOnPowderedSnow`).
     /// - `shears_carve`: carving a pumpkin (server and client prediction).
     /// - `shears_dig`: shears durability wear on mined blocks (`ShearsItem.mineBlock`).
     /// - `shears_disarm`: disarming tripwire on break (`TripWireBlock.playerWillDestroy`).
@@ -33,6 +36,9 @@ pub trait Hooks {
     /// - `spyglass_scope`: scoping FOV (`Player.isScoping`), spectated player FOV, and an avatar
     ///   holding the spyglass to its eye.
     /// - `sword_sweep`: melee sweep attacks (shared by client prediction and server).
+    /// - `trident_riptide`: launching with a riptide trident (`TridentItem.use` and
+    ///   `releaseUsing`, server and client prediction); vanilla's answer is whether the player
+    ///   is in water or rain.
     /// - `trident_throw`: throwing a trident (`TridentItem.use`; a denial stops the throw, while
     ///   a grant does nothing for other items).
     ///

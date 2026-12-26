@@ -9,6 +9,8 @@ fn guest_replay_synchronizes_worn_boots() {
             let mut config = horizon_anticheat::Config::default();
             config.log.clear();
             config.prediction.enabled = true;
+            // Wall clock since the tick began, and no tick begins here.
+            config.budget.max_tick_budget_us = 0;
             game.lan.as_mut().unwrap().hub.set_anticheat(config);
             assert!(game.lan.as_ref().unwrap().hub.recording());
             let body = PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0)).unwrap();

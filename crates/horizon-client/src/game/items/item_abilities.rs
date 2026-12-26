@@ -12,6 +12,8 @@ pub(in crate::game) mod ability {
     pub const FIRESTARTER_LIGHT: &str = "firestarter_light";
     /// Keeping a cast fishing hook alive and picking the cast rod hand.
     pub const FISHING_ROD_CAST: &str = "fishing_rod_cast";
+    /// Boots that walk on powder snow (`PowderSnowBlock.canEntityWalkOnPowderSnow`).
+    pub const POWDER_SNOW_WALK: &str = "powder_snow_walk";
     /// Carving a pumpkin.
     pub const SHEARS_CARVE: &str = "shears_carve";
     /// Shears durability wear when mining blocks (`ShearsItem.mineBlock`).
@@ -32,15 +34,18 @@ pub(in crate::game) mod ability {
     pub const SPYGLASS_SCOPE: &str = "spyglass_scope";
     /// Melee sweep attack (`Player.isSweepAttack`).
     pub const SWORD_SWEEP: &str = "sword_sweep";
+    /// Launching with a riptide trident (`TridentItem.use`, `releaseUsing`).
+    pub const TRIDENT_RIPTIDE: &str = "trident_riptide";
     /// Throwing a trident (`TridentItem.use`).
     pub const TRIDENT_THROW: &str = "trident_throw";
 
-    /// All 14 vanilla item abilities the game asks, sorted.
+    /// All 16 vanilla item abilities the game asks, sorted.
     pub(in crate::game) fn names() -> Vec<String> {
         [
             BRUSH_BRUSH,
             FIRESTARTER_LIGHT,
             FISHING_ROD_CAST,
+            POWDER_SNOW_WALK,
             SHEARS_CARVE,
             SHEARS_DIG,
             SHEARS_DISARM,
@@ -51,6 +56,7 @@ pub(in crate::game) mod ability {
             SHOVEL_DOUSE,
             SPYGLASS_SCOPE,
             SWORD_SWEEP,
+            TRIDENT_RIPTIDE,
             TRIDENT_THROW,
         ]
         .into_iter()
@@ -104,6 +110,22 @@ impl Game<'_> {
                 "minecraft:flint_and_steel" | "minecraft:fire_charge"
             ),
         )
+    }
+
+    /// Whether a player in `armor` walks on powder snow: its boots are the leather ones, or their
+    /// parts grant `powder_snow_walk`.
+    pub(crate) fn walks_on_powder_snow(&self, armor: &[Option<ItemStack>; 4]) -> bool {
+        armor[3].as_ref().is_some_and(|boots| {
+            let vanilla = boots.count > 0 && &*boots.item == "minecraft:leather_boots";
+            self.stack_can_perform(boots, ability::POWDER_SNOW_WALK, vanilla)
+        })
+    }
+
+    /// Whether the player may launch with the riptide trident `stack` where it stands: in water
+    /// or rain, or where its parts grant `trident_riptide`.
+    pub(in crate::game) fn may_riptide(&mut self, stack: &ItemStack) -> bool {
+        let wet = self.in_water_or_rain();
+        self.stack_can_perform(stack, ability::TRIDENT_RIPTIDE, wet)
     }
 
     /// Whether `stack` carries the `blocks_attacks` component (its own, or its item's unless

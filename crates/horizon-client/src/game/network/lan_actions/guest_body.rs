@@ -246,7 +246,7 @@ impl Game<'_> {
             blocking = game.player_is_blocking();
             let (rules, motion) = (game.world.health_rules, game.motion);
             let health = &motion.health;
-            let leather_boots = super::super::worn_boots::leather_boots(&game.armor);
+            let leather_boots = game.walks_on_powder_snow(&game.armor);
             let freeze_immune = game.wears_freeze_immune();
             let burn_immune = game.wears_burn_from_stepping_immunity();
             let breathes_under_water = game.player_breathes_under_water();
