@@ -1,0 +1,3 @@
+ids = ["method:ClientOptionsClientHost::mod_resource_pack", "method:ClientOptionsClientHost::set_mod_resource_pack"]
+why = "A mod could bundle an optional resource pack but only the player could turn it on, so a mod whose look changes with the season or the story had to leave its textures always on."
+migrate = "Additive."

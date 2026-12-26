@@ -123,6 +123,41 @@ impl Game<'_> {
         self.apply_client_settings(key, next)
             .map_err(|reason| ClientOptionError::Refused(option, reason.to_string()))
     }
+
+    /// Whether the resource pack a mod registered at `location` is selected.
+    pub(in crate::game) fn mod_resource_pack(&self, location: &str) -> bool {
+        let id = format!("mod/{location}");
+        self.settings.resource_packs.contains(&id)
+    }
+
+    /// Selects or deselects the resource pack a mod registered at `location`, as the Resource
+    /// Packs screen does. False when no mod registered one there.
+    pub(in crate::game) fn set_mod_resource_pack(&mut self, location: &str, on: bool) -> bool {
+        let id = format!("mod/{location}");
+        let packs = self.discover_mod_packs(mod_api::PackType::ClientResources);
+        if !packs.iter().any(|pack| pack.id == id) {
+            return false;
+        }
+        let mut selected = self.settings.resource_packs.clone();
+        if selected.contains(&id) == on {
+            return true;
+        }
+        selected.retain(|other| *other != id);
+        if on {
+            selected.push(id);
+        }
+        let mut next = self.settings.clone();
+        next.set_resource_packs(selected);
+        self.ui.options.pack_selection = next.resource_packs.clone();
+        self.ui.options.pack_screen = None;
+        match self.apply_client_settings("resourcePacks", next) {
+            Ok(()) => true,
+            Err(error) => {
+                log::warn!("Horizon: the resource pack {location} is not switched: {error}");
+                false
+            }
+        }
+    }
 }
 
 /// The value shape a client option accepts.
