@@ -1,0 +1,3 @@
+ids = ["hook:display_tick", "type:DisplayTickEvent"]
+why = "A mod could only animate its blocks by hearing every display tick the client picks, 1,334 a tick with air and stone included. A block part now hears its own block's alone, as `Block.animateTick` does."
+migrate = "Additive. `block_animate_tick` keeps hearing every pick."

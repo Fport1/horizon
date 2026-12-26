@@ -149,3 +149,17 @@ selection. Picks are told after the tick's vanilla animate ticks, in pick
 order, with the state each pick found; add ambient particles with
 `add_particle` and play sounds through the `ClientHost`. A screen scene's
 picks are not told.
+
+For your own blocks, attach a block part instead: `display_tick` is told only the picks of the blocks it is
+attached to, so a brazier costs nothing while none is near.
+
+```rust,ignore
+#[mod_api::horizon_part]
+impl BlockPart for Brazier {
+    fn display_tick(&self, host: &mut dyn ClientHost, event: &mut DisplayTickEvent<'_>) {
+        let at = [event.pos.x, event.pos.y, event.pos.z].map(f64::from);
+        let flame = ParticleOptions::simple(self.flame);
+        host.add_particle(&flame, [at[0] + 0.5, at[1] + 0.9, at[2] + 0.5], [0.0, 0.02, 0.0]);
+    }
+}
+```
