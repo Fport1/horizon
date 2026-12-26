@@ -81,7 +81,7 @@ impl Game<'_> {
             on_title,
             disconnected,
             entering,
-            || self.native_grant(|native| native.world_control).is_some(),
+            || self.world_control_mod().is_some(),
             request,
             &mut pending,
         );

@@ -12,7 +12,8 @@ pub enum TitleRequest {
     /// Multiplayer: the server list, behind its first-time safety screen unless that was turned off.
     ServerList,
     /// Joins the server at this address as Direct Connection's Join does (`host` or `host:port`, or an invite code),
-    /// and keeps it as the last direct address. Needs the caller's `[native] world_control`.
+    /// and keeps it as the last direct address. Needs the caller's `[native] world_control`
+    /// (`world_control` at the top of a wasm mod's manifest).
     /// Also accepted from the disconnected screen, so a mod that read
     /// `ClientSession::client_last_disconnect` can ask to rejoin the same server.
     Connect(String),

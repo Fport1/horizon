@@ -87,6 +87,9 @@ The same declaration lets a mod that draws its own title main page join a server
 joins as Direct Connection's Join does. The page's other requests (`WorldList`, `CreateWorld`, `ServerList`, `Options`,
 `Mods`, `Quit`, `MainPage`) are what any player can click on the title and need no permission. The call answers `NativeTitleResult`.
 
+A wasm mod has no `[native]` section: it sets `world_control = true` at the top of its manifest, beside `id`, for the
+same two requests.
+
 Set `level_reset` in the `[native]` section (default off) to let the mod regenerate the Overworld, the Nether and the End
 with `RuntimeLevels::reset_vanilla`:
 

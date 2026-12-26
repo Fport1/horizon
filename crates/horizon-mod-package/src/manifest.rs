@@ -116,6 +116,10 @@ pub struct Manifest {
     /// share the game's memory, and the key means nothing to them.
     #[serde(default)]
     pub wasm_memory_mib: Option<u32>,
+    /// `[native] world_control` for a mod without that section, such as a wasm mod: it may ask to
+    /// open one of the player's worlds and join a server from the title screen. Off unless declared.
+    #[serde(default)]
+    pub world_control: bool,
     /// Game internals used by this mod, fingerprinted against its pinned build.
     #[serde(default)]
     pub internals: Vec<Internal>,
