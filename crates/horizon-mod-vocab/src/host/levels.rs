@@ -300,9 +300,10 @@ pub trait LevelsBackend {
     /// The name of a dimension's key.
     #[access(Metadata)]
     fn dimension_key_id(&self, key: DimensionKey) -> Option<String>;
-    /// Side: server.
+    /// Side: both.
     /// A handle for chunk `pos` of an open level, loaded or not, so a mod can
-    /// force an unloaded chunk. None for a stale handle, on a client, and for
+    /// force an unloaded chunk. On a client, for the reads a chunk answers there
+    /// (`chunk_sections`), of the level it shows. None for a stale handle and for
     /// a chunk outside the world (`ChunkPos` past 30 million blocks).
     #[access(WorldOnly)]
     fn level_chunk_ref(&self, level: LevelRef, pos: [i32; 2]) -> Option<ChunkRef>;

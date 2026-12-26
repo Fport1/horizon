@@ -854,10 +854,10 @@ impl Game<'_> {
         )
     }
     /// A handle for chunk `pos` of an open level, loaded or not, so a mod can
-    /// force an unloaded chunk. None for a stale handle, on a client, and for
-    /// a chunk outside the world (`ChunkPos` past 30 million blocks).
+    /// force an unloaded chunk. On a client, for the reads a chunk answers there,
+    /// of the level it shows. None for a stale handle and for a chunk outside the world (`ChunkPos` past 30 million blocks).
     pub(super) fn level_chunk_ref(&self, level: LevelRef, pos: [i32; 2]) -> Option<ChunkRef> {
-        self.native_level_world(level)?;
+        self.native_level_view_world(level)?;
         chunk_in_world(pos).then_some(ChunkRef::new(level, pos))
     }
     /// The streaming of the level a handle names now, or None for a stale or
