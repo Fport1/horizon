@@ -20,6 +20,7 @@ use super::{
     Game, host::draw::GameBlockEntityDrawContext, native_block_entity_draw::BlockEntityDraw,
 };
 use glam::{DVec3, Mat4};
+use horizon_core::geometry::{Aabb, Vec3};
 use horizon_client::{
     block_entity_render::diffuse_lights,
     fast_hash::FxHashMap,
@@ -288,6 +289,70 @@ pub(in crate::game) fn item_renderer() -> Option<Arc<Resolved<dyn EntityRenderer
     table.as_ref()?.item().cloned()
 }
 
+/// What a frame needs of a declared general entity: a row of this level, or one a server sent.
+struct DrawnRow {
+    id: u32,
+    type_slot: usize,
+    previous: Vec3,
+    position: Vec3,
+    previous_rotation: [f32; 2],
+    rotation: [f32; 2],
+    age: u32,
+    /// Its bounds, around its position.
+    bounds: [[f64; 3]; 2],
+}
+
+impl DrawnRow {
+    fn resident(row: &super::general::GeneralRow) -> Self {
+        let bounds = row.render_cull_bounds(Vec3::new(0.0, 0.0, 0.0));
+        let (min, max) = (bounds.min_position(), bounds.max_position());
+        Self {
+            id: row.id,
+            type_slot: row.type_slot,
+            previous: row.previous,
+            position: row.position,
+            previous_rotation: row.previous_rotation,
+            rotation: row.rotation,
+            age: row.age,
+            bounds: [[min.x, min.y, min.z], [max.x, max.y, max.z]],
+        }
+    }
+
+    fn sent(row: &super::remote::general::RemoteGeneralEntity, age: u32) -> Self {
+        let at = |[x, y, z]: [f64; 3]| Vec3::new(x, y, z);
+        let (width, height) = super::general::general_type_catalog().dimensions(row.type_slot);
+        let half = width / 2.0;
+        Self {
+            id: row.id as u32,
+            type_slot: row.type_slot,
+            previous: at(row.previous_position),
+            position: at(row.position),
+            previous_rotation: [row.previous_yaw, row.previous_pitch],
+            rotation: [row.yaw, row.pitch],
+            age,
+            bounds: [[-half, 0.0, -half], [half, height, half]],
+        }
+    }
+
+    fn render_cull_bounds(&self, at: Vec3) -> Aabb {
+        let [min, max] = self.bounds;
+        Aabb::new(
+            Vec3::new(at.x + min[0], at.y + min[1], at.z + min[2]),
+            Vec3::new(at.x + max[0], at.y + max[1], at.z + max[2]),
+        )
+    }
+}
+
+impl super::entity::RenderEntityBounds for DrawnRow {
+    fn render_id(&self) -> u32 {
+        self.id
+    }
+
+    fn render_bounds(&self, alpha: f64) -> Aabb {
+        self.render_cull_bounds(self.previous.lerp(self.position, alpha))
+    }
+}
+
 impl Game<'_> {
     /// Resolves the registered renderers against the entity types of the resources now loaded, then
     /// asks for the living renderers' layers: at the first load and on every reload after it. A
@@ -423,11 +488,16 @@ impl Game<'_> {
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        if !any_general_renderer() || self.resident_entities.general.rows.is_empty() {
+        if !any_general_renderer() {
             return;
         }
-        let catalog = super::general::general_type_catalog();
-        let partial = alpha as f32;
+        // A server's client, single-player's own included, draws the rows it was sent.
+        if let Some(remote) = self.remote.as_ref() {
+            for row in remote.general_entities.shown_iter() {
+                let age = (remote.entities.get(&row.id)).map_or(0, |tracked| tracked.tick_count as u32);
+                self.general_row_geometry(&DrawnRow::sent(row, age), camera, alpha, out);
+            }
+        }
         for row in self.resident_entities.general.rows.iter() {
             if self
                 .persist
@@ -441,102 +511,118 @@ impl Game<'_> {
             if self
                 .remote
                 .as_ref()
-                .is_some_and(|remote| !remote.entities.contains_key(&(row.id as i32)))
+                .is_some_and(|remote| {
+                    let id = row.id as i32;
+                    !remote.entities.contains_key(&id) || remote.general_entities.shown(id).is_some()
+                })
             {
                 continue;
             }
-            let Some(resolved) = general_renderer(row.type_slot) else {
-                continue;
-            };
-            let at = row.previous.lerp(row.position, alpha);
-            let at_d = DVec3::new(at.x, at.y, at.z);
-            let render_bounds = row.render_cull_bounds(at);
-            let min = render_bounds.min_position();
-            let max = render_bounds.max_position();
-            let lo = DVec3::new(min.x, min.y, min.z);
-            let hi = DVec3::new(max.x, max.y, max.z);
-            let infinite_bounds = !lo.is_finite() || !hi.is_finite();
-            let culling = if infinite_bounds {
-                super::entity_culling::EntityCullDecision::Bypass
-            } else {
-                let range = super::entity_culling::default_range(hi - lo, self.view_scale());
-                let Some(sight) = self.entity_sight(camera, at_d, range, lo, hi) else {
-                    continue;
-                };
-                self.sighted_decision(sight, || {
-                    self.entity_cull_decision_in_bounds(row, render_bounds)
-                })
-            };
-            if culling.hides_entity() {
-                continue;
-            }
-            self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(row.id));
-            if !self.mod_entity_pre(camera, out, || {
-                super::native_thing_draw::Thing::new(
-                    row.id,
-                    catalog.key(row.type_slot),
-                    partial,
-                    super::entity_culling::at(row.previous),
-                    super::entity_culling::at(row.position),
-                )
-                .turned(Some(row.previous_rotation), row.rotation)
-                .aged(row.age as f32)
-                .culled(culling)
-            }) {
-                continue;
-            }
-            let entity_start = out.len();
-            self.mark_entity(entity_start, catalog.key(row.type_slot));
-            let block = [
-                at.x.floor() as i32,
-                at.y.floor() as i32,
-                at.z.floor() as i32,
-            ];
-            let light = self.world.light(block[0], block[1], block[2]);
-            let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
-            let mut entity: EntityRenderState = mod_api::__private::built::EntityRenderState {
-                id: row.id,
-                partial,
-                age: row.age as f32 + partial,
-                yaw: row.previous_rotation[0]
-                    + horizon_client::mobs::living::wrap(
-                        row.rotation[0] - row.previous_rotation[0],
-                    ) * partial,
-                pitch: row.previous_rotation[1]
-                    + partial * (row.rotation[1] - row.previous_rotation[1]),
-                living: None,
-                item: None,
-                values: Default::default(),
-            }
-            .into();
-            if let Some(entity_ref) = self.entity(row.id) {
-                super::native_entity_render_state_modifiers::apply(
-                    self,
-                    entity_ref,
-                    catalog.key(row.type_slot),
-                    &mut entity,
-                );
-            }
-            let transform = mod_api::EntityTransform::new(
-                [row.position.x, row.position.y, row.position.z],
-                [row.previous.x, row.previous.y, row.previous.z],
-                row.rotation,
-                Some(row.previous_rotation),
-            );
-            if self.mod_entity_renderer_geometry(
-                &resolved,
-                &entity,
-                transform,
-                at_d - camera,
-                block,
-                packed,
-                out,
-            ) {
-                self.finish_lit_entity(culling, row, out, entity_start);
-                self.lit_entity(entity_start..out.len());
-            }
-            self.mod_entity_post(camera, out);
+            self.general_row_geometry(&DrawnRow::resident(row), camera, alpha, out);
         }
         self.mark_motion(out.len(), 0);
+    }
+
+    /// One declared general entity through its type's renderer, when the view shows it.
+    fn general_row_geometry(
+        &self,
+        row: &DrawnRow,
+        camera: DVec3,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
+        let catalog = super::general::general_type_catalog();
+        let partial = alpha as f32;
+        let Some(resolved) = general_renderer(row.type_slot) else {
+            return;
+        };
+        let at = row.previous.lerp(row.position, alpha);
+        let at_d = DVec3::new(at.x, at.y, at.z);
+        let render_bounds = row.render_cull_bounds(at);
+        let min = render_bounds.min_position();
+        let max = render_bounds.max_position();
+        let lo = DVec3::new(min.x, min.y, min.z);
+        let hi = DVec3::new(max.x, max.y, max.z);
+        let infinite_bounds = !lo.is_finite() || !hi.is_finite();
+        let culling = if infinite_bounds {
+            super::entity_culling::EntityCullDecision::Bypass
+        } else {
+            let range = super::entity_culling::default_range(hi - lo, self.view_scale());
+            let Some(sight) = self.entity_sight(camera, at_d, range, lo, hi) else {
+                return;
+            };
+            self.sighted_decision(sight, || {
+                self.entity_cull_decision_in_bounds(row, render_bounds)
+            })
+        };
+        if culling.hides_entity() {
+            return;
+        }
+        self.mark_motion(out.len(), Self::MOTION_OBJECT | u64::from(row.id));
+        if !self.mod_entity_pre(camera, out, || {
+            super::native_thing_draw::Thing::new(
+                row.id,
+                catalog.key(row.type_slot),
+                partial,
+                super::entity_culling::at(row.previous),
+                super::entity_culling::at(row.position),
+            )
+            .turned(Some(row.previous_rotation), row.rotation)
+            .aged(row.age as f32)
+            .culled(culling)
+        }) {
+            return;
+        }
+        let entity_start = out.len();
+        self.mark_entity(entity_start, catalog.key(row.type_slot));
+        let block = [
+            at.x.floor() as i32,
+            at.y.floor() as i32,
+            at.z.floor() as i32,
+        ];
+        let light = self.world.light(block[0], block[1], block[2]);
+        let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
+        let mut entity: EntityRenderState = mod_api::__private::built::EntityRenderState {
+            id: row.id,
+            partial,
+            age: row.age as f32 + partial,
+            yaw: row.previous_rotation[0]
+                + horizon_client::mobs::living::wrap(
+                    row.rotation[0] - row.previous_rotation[0],
+                ) * partial,
+            pitch: row.previous_rotation[1]
+                + partial * (row.rotation[1] - row.previous_rotation[1]),
+            living: None,
+            item: None,
+            values: Default::default(),
+        }
+        .into();
+        if let Some(entity_ref) = self.entity(row.id) {
+            super::native_entity_render_state_modifiers::apply(
+                self,
+                entity_ref,
+                catalog.key(row.type_slot),
+                &mut entity,
+            );
+        }
+        let transform = mod_api::EntityTransform::new(
+            [row.position.x, row.position.y, row.position.z],
+            [row.previous.x, row.previous.y, row.previous.z],
+            row.rotation,
+            Some(row.previous_rotation),
+        );
+        if self.mod_entity_renderer_geometry(
+            &resolved,
+            &entity,
+            transform,
+            at_d - camera,
+            block,
+            packed,
+            out,
+        ) {
+            self.finish_lit_entity(culling, row, out, entity_start);
+            self.lit_entity(entity_start..out.len());
+        }
+        self.mod_entity_post(camera, out);
     }
 }
