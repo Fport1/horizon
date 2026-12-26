@@ -1,0 +1,3 @@
+ids = ["field:LivingRenderState::attack_time", "field:LivingRenderState::is_aggressive"]
+why = "A renderer that replaces a living type's model could not tell an attack from standing still, so its arms never swung."
+migrate = "Additive; a mod built before keeps the state it had."

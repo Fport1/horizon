@@ -531,6 +531,10 @@ pub struct LivingRenderState {
     pub has_red_overlay: bool,
     pub pose: Pose,
     pub bed_orientation: Option<Direction>,
+    #[wire(since = 5, absent = 0.0)]
+    pub attack_time: f32,
+    #[wire(since = 5, absent = false)]
+    pub is_aggressive: bool,
 }
 impl From<LivingRenderState> for super::LivingRenderState {
     fn from(v: LivingRenderState) -> Self {
@@ -549,6 +553,8 @@ impl From<LivingRenderState> for super::LivingRenderState {
             has_red_overlay,
             pose,
             bed_orientation,
+            attack_time,
+            is_aggressive,
         } = v;
         Self {
             body_rot,
@@ -565,6 +571,8 @@ impl From<LivingRenderState> for super::LivingRenderState {
             has_red_overlay,
             pose,
             bed_orientation,
+            attack_time,
+            is_aggressive,
         }
     }
 }

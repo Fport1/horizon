@@ -308,6 +308,8 @@ pub fn entity_render_state(m: &Mob, id: u32, partial: f32) -> mod_api::EntityRen
         bed_orientation: (m.species() == Species::Villager || avatar(m))
             .then(|| super::villager::bed_orientation(m))
             .flatten(),
+        attack_time: pose.swing,
+        is_aggressive: m.ai.aggressive,
     };
     mod_api::__private::built::EntityRenderState {
         id,

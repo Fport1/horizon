@@ -131,6 +131,8 @@ fn wire_loopback_entity_renderers_register_and_draw_alike_for_native_and_guest_m
                     has_red_overlay: true,
                     pose: Pose::Sleeping,
                     bed_orientation: Some(Direction::East),
+                    attack_time: 0.5,
+                    is_aggressive: true,
                 };
                 let mob: EntityRenderState = mod_api::__private::built::EntityRenderState {
                     id: 7,
