@@ -937,6 +937,10 @@ fn fluid_animate_tick(
         }
         return;
     }
+    // A mod's fluid is neither: it does not pop and hum as lava does.
+    if fluid != Fluid::Lava {
+        return;
+    }
     let above = [pos[0], pos[1] + 1, pos[2]];
     if ctx.is_air(above) {
         let random = engine.random();
