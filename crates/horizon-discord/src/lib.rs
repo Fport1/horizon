@@ -16,13 +16,13 @@ use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread::Thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-use horizon_platform::hooks::{self, Activity, Dimension, GameMode, Hooks, Play};
+use horizon_platform::hooks::{self, Activity, ActivityCard, Dimension, GameMode, Hooks, Play};
 use horizon_platform::pages::{Act, Label, Page, Place, Row};
 use horizon_platform::settings::Store;
 
@@ -75,6 +75,11 @@ impl Hooks for Presence {
             // Anything a later game says that this crate doesn't know yet.
             _ => Status::Off,
         });
+    }
+
+    /// A mod's words in place of the game's.
+    fn activity_card(&self, card: Option<&ActivityCard>) {
+        set_card(card.cloned().map(Arc::new));
     }
 
     /// On quit: the activity is cleared.
@@ -199,9 +204,11 @@ pub enum Status {
 }
 
 /// What the game wants shown, and since when it has been in a world.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Wanted {
     status: Status,
+    /// A mod's card, shown in place of what `status` says.
+    card: Option<Arc<ActivityCard>>,
     /// Unix seconds: when the player entered the world (dimension changes keep it).
     since: Option<u64>,
 }
@@ -220,6 +227,21 @@ impl Wanted {
         self.status = status;
         true
     }
+
+    /// The application whose name and images are shown.
+    fn application(&self) -> &str {
+        (self.card.as_ref())
+            .and_then(|card| card.application.as_deref())
+            .unwrap_or(DISCORD_APP_ID)
+    }
+
+    /// The activity Discord shows; `None` clears it.
+    fn activity(&self) -> Option<Value> {
+        match &self.card {
+            Some(card) if self.status != Status::Off => Some(card_activity(card, self.since)),
+            _ => activity(self.status, self.since),
+        }
+    }
 }
 
 struct Shared {
@@ -234,6 +256,7 @@ static SHARED: Mutex<Shared> = Mutex::new(Shared {
     game: Status::Menus,
     wanted: Wanted {
         status: Status::Menus,
+        card: None,
         since: None,
     },
     stop: false,
@@ -275,6 +298,19 @@ pub fn set(status: Status) {
     }
 }
 
+/// What a mod shows in place of the game's status, or nothing; only a change wakes the thread.
+fn set_card(card: Option<Arc<ActivityCard>>) {
+    let mut shared = lock();
+    if shared.wanted.card == card {
+        return;
+    }
+    shared.wanted.card = card;
+    drop(shared);
+    if let Some(thread) = THREAD.get() {
+        thread.unpark();
+    }
+}
+
 /// On quit: clears the activity, waiting at most a moment for Discord.
 pub fn stop() {
     let Some(thread) = THREAD.get() else {
@@ -304,7 +340,7 @@ fn run() {
     loop {
         let (wanted, stop) = {
             let s = lock();
-            (s.wanted, s.stop)
+            (s.wanted.clone(), s.stop)
         };
         if stop || wanted.status == Status::Off {
             if let Some(mut c) = client.take() {
@@ -321,21 +357,33 @@ fn run() {
             continue;
         }
         let now = Instant::now();
+        // An application is told in the handshake: another one needs a connection of its own.
+        if client
+            .as_ref()
+            .is_some_and(|c| c.application != wanted.application())
+        {
+            if let Some(mut c) = client.take() {
+                let _ = c.set_activity(None);
+                c.close();
+            }
+            (sent, last_try) = (None, None);
+        }
         if client.is_none() {
             if let Some(wait) = last_try.and_then(|t| RETRY.checked_sub(now - t)) {
                 std::thread::park_timeout(wait);
                 continue;
             }
             last_try = Some(now);
-            client = Client::connect();
+            client = Client::connect(wanted.application());
             if client.is_none() {
                 continue;
             }
         }
-        let due = sent.is_none_or(|(w, at)| w != wanted || now - at >= REFRESH);
-        if !due {
-            let (_, at) = sent.expect("sent");
-            std::thread::park_timeout(REFRESH - (now - at));
+        if let Some((_, at)) = sent
+            .as_ref()
+            .filter(|(w, at)| *w == wanted && now - *at < REFRESH)
+        {
+            std::thread::park_timeout(REFRESH - (now - *at));
             continue;
         }
         let wait = limit.wait(now);
@@ -345,7 +393,7 @@ fn run() {
         }
         limit.record(now);
         let c = client.as_mut().expect("connected");
-        match c.set_activity(activity(wanted.status, wanted.since)) {
+        match c.set_activity(wanted.activity()) {
             Ok(()) => sent = Some((wanted, now)),
             Err(e) => {
                 log::info!("Horizon: Discord presence disconnected ({e})");
@@ -407,6 +455,45 @@ fn activity(status: Status, since: Option<u64>) -> Option<Value> {
     Some(a)
 }
 
+/// The longest text Discord takes in an activity, and the shortest.
+const TEXT: std::ops::RangeInclusive<usize> = 2..=128;
+
+/// `text` as Discord takes it, or nothing when it would refuse it.
+fn fitted(text: &str) -> Option<String> {
+    let text: String = text.trim().chars().take(*TEXT.end()).collect();
+    (text.chars().count() >= *TEXT.start()).then_some(text)
+}
+
+/// A mod's card as Discord shows it, its clock counting from `since` unless it says.
+fn card_activity(card: &ActivityCard, since: Option<u64>) -> Value {
+    let mut a = json!({});
+    for (key, text) in [("details", &card.details), ("state", &card.state)] {
+        if let Some(text) = text.as_deref().and_then(fitted) {
+            a[key] = text.into();
+        }
+    }
+    let mut assets = json!({});
+    for (name, image) in [("large", &card.large_image), ("small", &card.small_image)] {
+        let Some((key, text)) = image else { continue };
+        let Some(key) = fitted(key) else { continue };
+        assets[format!("{name}_image")] = key.into();
+        if let Some(text) = fitted(text) {
+            assets[format!("{name}_text")] = text.into();
+        }
+    }
+    a["assets"] = assets;
+    if let Some(start) = card.start.or(since) {
+        a["timestamps"] = json!({"start": start});
+    }
+    if let Some((size, max)) = card.party.filter(|(_, max)| *max > 0) {
+        a["party"] = json!({
+            "id": format!("horizon-{}", std::process::id()),
+            "size": [size.clamp(1, max), max],
+        });
+    }
+    a
+}
+
 /// At most [`BURST`] updates in any [`WINDOW`].
 #[derive(Default)]
 struct RateLimit {
@@ -459,14 +546,17 @@ impl<T: Read + Write + Send> Pipe for T {}
 struct Client {
     pipe: Box<dyn Pipe>,
     nonce: u64,
+    /// The application the handshake names.
+    application: String,
 }
 impl Client {
     /// The first Discord socket that answers the handshake with READY.
-    fn connect() -> Option<Self> {
+    fn connect(application: &str) -> Option<Self> {
         sockets().into_iter().find_map(|path| {
             let mut client = Client {
                 pipe: open(&path).ok()?,
                 nonce: 0,
+                application: application.into(),
             };
             match client.handshake() {
                 Ok(()) => {
@@ -481,7 +571,7 @@ impl Client {
         })
     }
     fn handshake(&mut self) -> io::Result<()> {
-        let hello = json!({"v": 1, "client_id": DISCORD_APP_ID});
+        let hello = json!({"v": 1, "client_id": self.application});
         self.pipe.write_all(&encode(HANDSHAKE, &hello))?;
         self.reply(|frame| frame["evt"] == "READY")
     }
@@ -675,10 +765,42 @@ mod tests {
         assert_eq!(host["party"]["size"], json!([3, 8]));
     }
 
+    /// A mod's card replaces the words, the images and the application, never the switch, and
+    /// sends nothing Discord would refuse.
+    #[test]
+    fn a_mods_card_is_shown_in_place_of_the_games_activity() {
+        let card = ActivityCard {
+            application: Some("123456789012345678".into()),
+            details: Some("Day 7".into()),
+            state: Some("x".repeat(200)),
+            large_image: Some(("logo".into(), "?".into())),
+            party: Some((9, 4)),
+            ..Default::default()
+        };
+        let mut wanted = Wanted {
+            status: world(Play::Multiplayer, Dimension::End),
+            card: None,
+            since: Some(5),
+        };
+        assert_eq!(wanted.application(), DISCORD_APP_ID);
+        assert_eq!(wanted.activity().unwrap()["details"], "Multiplayer");
+        wanted.card = Some(Arc::new(card));
+        assert_eq!(wanted.application(), "123456789012345678");
+        let shown = wanted.activity().unwrap();
+        assert_eq!(shown["details"], "Day 7");
+        assert_eq!(shown["state"].as_str().unwrap().len(), 128);
+        assert_eq!(shown["assets"], json!({"large_image": "logo"}));
+        assert_eq!(shown["party"]["size"], json!([4, 4]));
+        assert_eq!(shown["timestamps"]["start"], 5);
+        wanted.status = Status::Off;
+        assert_eq!(wanted.activity(), None, "the player's switch");
+    }
+
     #[test]
     fn time_counts_from_entering_the_world() {
         let mut w = Wanted {
             status: Status::Menus,
+            card: None,
             since: None,
         };
         assert!(!w.update(Status::Menus, 10));
@@ -776,6 +898,7 @@ mod tests {
         let mut client = Client {
             pipe: open(&path).unwrap(),
             nonce: 0,
+            application: DISCORD_APP_ID.into(),
         };
         client.handshake().unwrap();
         let shown = activity(world(Play::Singleplayer, Dimension::End), Some(7));

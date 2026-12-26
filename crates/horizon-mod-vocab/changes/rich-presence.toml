@@ -1,0 +1,3 @@
+ids = ["fn:RichPresence::new", "fn:RichPresence::with_application", "fn:RichPresence::with_large_image", "fn:RichPresence::with_party", "fn:RichPresence::with_small_image", "fn:RichPresence::with_start", "method:RichPresenceClientHost::set_rich_presence", "type:RichPresence"]
+why = "A modpack could not say on Discord what its player is doing: the game always showed its own application, texts and images, and a wasm mod has no local socket to talk to Discord itself."
+migrate = "Additive. With no call the game shows its own activity as before."

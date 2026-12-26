@@ -118,6 +118,10 @@ pub trait Hooks: Sync {
     /// changes, not every frame. Splitscreen: the first player's only.
     fn activity(&self, _now: Activity) {}
 
+    /// What a mod shows in place of [`Hooks::activity`] (`None`: nothing, the activity shows):
+    /// called when it changes.
+    fn activity_card(&self, _card: Option<&ActivityCard>) {}
+
     /// Where a game started without its prepared files (run by hand, not from a launcher) sends
     /// the player for them: the screen's text and its button. The first hook that answers is
     /// used; with none, the screen says how to prepare the files and opens no page. Asked once,
@@ -261,6 +265,23 @@ pub enum Activity {
         dimension: Dimension,
         mode: GameMode,
     },
+}
+
+/// A mod's words for what the player is doing ([`Hooks::activity_card`]), shown in place of the
+/// game's own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ActivityCard {
+    /// The application whose name and images are shown; `None` is the game's own.
+    pub application: Option<String>,
+    pub details: Option<String>,
+    pub state: Option<String>,
+    /// The images' keys, each with what it says under the mouse.
+    pub large_image: Option<(String, String)>,
+    pub small_image: Option<(String, String)>,
+    /// The group's size and the most it holds.
+    pub party: Option<(u32, u32)>,
+    /// Unix seconds the clock counts from; `None` counts from entering the world.
+    pub start: Option<u64>,
 }
 
 /// How the player is in a world.
@@ -415,6 +436,22 @@ pub mod engine {
             for h in hooks {
                 h.activity(now);
             }
+        }
+    }
+
+    /// The card at the last call.
+    static CARD: std::sync::Mutex<Option<ActivityCard>> = std::sync::Mutex::new(None);
+
+    /// [`Hooks::activity_card`], when `card` differs from the last call's.
+    pub fn activity_card(card: Option<ActivityCard>) {
+        let mut last = CARD.lock().unwrap_or_else(|e| e.into_inner());
+        if *last == card {
+            return;
+        }
+        last.clone_from(&card);
+        drop(last);
+        for h in all() {
+            h.activity_card(card.as_ref());
         }
     }
 
