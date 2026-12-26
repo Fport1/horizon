@@ -79,6 +79,7 @@ pub(crate) mod recording;
 pub(crate) mod recordings;
 pub(crate) mod render_pipeline;
 pub(crate) mod replay;
+pub(crate) mod rich_presence;
 pub(crate) mod scene;
 pub(crate) mod screen;
 pub(crate) mod screen_action;
