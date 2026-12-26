@@ -1469,7 +1469,8 @@ impl Loading {
                 &self.boot,
                 batch,
                 // The boot sound is a Horizon extra; a fork without them boots silent.
-                if cfg!(feature = "horizon-extras") {
+                if cfg!(feature = "horizon-extras") || horizon_client::boot_brand::shown().is_some()
+                {
                     self.settings.master_volume
                 } else {
                     0.0

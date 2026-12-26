@@ -363,11 +363,14 @@ pub(super) fn run_loading(
         started,
         &progress,
     )?;
+    let disabled = settings.mods.effective_disabled(&options.mods.native);
+    mod_boot_brand::install(&options.mods, &disabled);
+    let pictures = horizon_client::boot_brand::shown().map_or(&[][..], |brand| &brand.pictures);
     let menu = startup_menu::StartupMenu::new(&options, pack_error.as_deref())?;
     let loading = Loading {
         window: None,
         renderer: None,
-        boot: horizon_client::hud::HudAtlas::boot(),
+        boot: horizon_client::hud::HudAtlas::boot_with(pictures),
         gui: None,
         settings,
         fullscreen: horizon_client::window::FullscreenState::new(false),

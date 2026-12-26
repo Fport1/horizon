@@ -123,7 +123,9 @@ impl Loading {
             .map(f64::from);
         self.fullscreen = horizon_client::window::FullscreenState::new(fullscreen);
         let attributes =
-            horizon_client::window::with_icon(Window::default_attributes().with_title("Horizon"));
+            horizon_client::window::with_icon(
+                Window::default_attributes().with_title(native_window_icon::window_title()),
+            );
         // Wayland names the window by its app id, which the horizon.desktop entry matches.
         #[cfg(target_os = "linux")]
         let attributes = winit::platform::wayland::WindowAttributesExtWayland::with_name(
@@ -154,6 +156,11 @@ impl Loading {
             }
         };
         drop(window_step);
+        if let Some(png) = horizon_client::boot_brand::shown().and_then(|b| b.icon.as_deref())
+            && !native_window_icon::put_icon(&window, png)
+        {
+            log::warn!("Horizon: the boot brand's icon does not decode");
+        }
         // The renderer takes seconds to build and winit's window sits white
         // until the first frame presents, so keep the window pure black until
         // the wgpu frames start the boot animation. GDI is unsafe:

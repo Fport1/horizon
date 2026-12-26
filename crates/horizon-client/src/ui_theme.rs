@@ -10,6 +10,7 @@
 //! `id`. Clicks run the same layout with [`Ui::dry`] and read [`Ui::hit`]: one
 //! function draws and hit-tests, so they never disagree.
 use crate::hud::{HudAtlas, HudBatch, Rect};
+use crate::resource_source::ResourceSource;
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
 use std::{cell::RefCell, collections::HashMap, path::Path};
 
@@ -756,23 +757,33 @@ static BOOT_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock
 /// Its sound, the player's own Minecraft beacon activation from the prepared resources at
 /// `root`, starts with the first frame at `volume` (the master volume, 0..1) on the output
 /// named `device` (the player's pick; empty for the system default).
+/// A mod's brand (`boot_brand`) is drawn and heard in its place.
 pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, volume: f32, root: &Path, device: &str) {
+    let brand = crate::boot_brand::shown();
     let t = BOOT_START
         .get_or_init(|| {
             if volume > 0.0 {
-                crate::audio::play_once(
-                    root.to_owned(),
-                    BOOT_SOUND,
-                    volume,
-                    3.0,
-                    device.to_owned(),
-                );
+                let own = || (ResourceSource::directory(root.to_owned()), BOOT_SOUND.into());
+                // A mod's brand without a sound starts silent.
+                let sound = brand.map_or_else(|| Some(own()), |brand| brand.sound.clone());
+                if let Some((source, path)) = sound {
+                    crate::audio::play_once(
+                        source,
+                        path,
+                        volume,
+                        if brand.is_some() { 10.0 } else { 3.0 },
+                        device.to_owned(),
+                    );
+                }
             }
             std::time::Instant::now()
         })
         .elapsed()
         .as_secs_f32();
-    draw_boot_at(atlas, batch, t);
+    match brand {
+        Some(brand) => brand.draw(batch, atlas),
+        None => draw_boot_at(atlas, batch, t),
+    }
 }
 
 /// The boot screen `t` seconds into its animation.

@@ -28,6 +28,9 @@ impl Game<'_> {
             let _ = (dark, w, h);
             []
         };
+        if let Some(brand) = horizon_client::boot_brand::shown() {
+            brand.style(&mut style);
+        }
         Self::native_loading_overlay_style(phase, progress, &mut style);
         (style, logo)
     }

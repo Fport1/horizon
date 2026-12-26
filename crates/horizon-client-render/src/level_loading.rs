@@ -647,6 +647,9 @@ fn draw_brand(
                 }
             }
         }
+        if let Some(brand) = crate::boot_brand::shown() {
+            brand.draw_images(batch, atlas, logo_alpha);
+        }
     }
     half_width
 }
