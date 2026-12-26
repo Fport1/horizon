@@ -1438,6 +1438,8 @@ struct Game<'a> {
     was_playing: bool,
     /// Minecraft.pause: a single-player screen that pauses the game is open.
     pause: bool,
+    /// When a mod last kept the window from closing (`window_close_canceled`).
+    window_close_canceled_at: Option<Instant>,
     debug: bool,
     /// `horizon-ctl gpu-passes`: time Horizon's own passes on the GPU with F3 shut.
     gpu_passes: bool,
@@ -10892,6 +10894,9 @@ impl Game<'_> {
                     {
                         return Ok(());
                     }
+                    if self.window_close_canceled() {
+                        return Ok(());
+                    }
                     self.agent_cancel("the game window was closed; the game saves and exits");
                     self.begin_closing_save(true)?;
                 }
@@ -12429,6 +12434,7 @@ impl<'a> Game<'a> {
             toggles: Default::default(),
             was_playing: false,
             pause: false,
+            window_close_canceled_at: None,
             debug: false,
             gpu_passes: false,
             gpu_pass_detail: false,
