@@ -205,7 +205,7 @@ fn horizon_material_color(in: HorizonMaterialOut, translucent: bool) -> vec4<f32
         in.position, in.uv, translucent, horizon_sprite_tags(in.layer & 0x7fffu),
         horizon_sprite_material(in.layer & 0x7fffu), in.clip.xy / frame.resolution,
         in.look & 7u, fluid, f32((in.look >> 8u) & 15u) / 15.0, normal, tangent,
-        horizon_line_in(horizon_terrain_native_colored_light(in.position)),
+        horizon_line_in(horizon_terrain_native_all_lights(in.position)),
         in.displaced@light_source@@lit_tint@@shaded_tint@)).color;
     return vec4(horizon_line_out(out.rgb), out.a);
 }
@@ -800,7 +800,7 @@ fn horizon_material_lit(pos: vec3<f32>, color: vec3<f32>, light: vec2<f32>) -> v
     let block = max(light.y, horizon_terrain_dynamic_block_light(pos));
     var lit = color * horizon_terrain_sample_lightmap(light.x / 16.0, block / 16.0).rgb;
     if horizon_terrain_globals.colored_count.x > 0u {
-        lit = min(lit + color * horizon_terrain_native_colored_light(pos), vec3(1.0));
+        lit = min(lit + color * horizon_terrain_native_all_lights(pos), vec3(1.0));
     }
     return lit;
 }",

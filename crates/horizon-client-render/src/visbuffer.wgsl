@@ -485,6 +485,12 @@ fn vis_corner(pos: vec3<f32>, rest: vec3<u32>, uv_step: f32, greedy_uv: bool) ->
     }
     let du = (uv_x - t.uv) * toward.x;
     let dv = (uv_y - t.uv) * toward.y;
+    if globals.colored_count.w > 0u {
+        t.across = cross(pos_a - pos0, pos_b - pos0);
+        t.at = b.x * pos0 + b.y * pos_a + b.z * pos_b;
+        t.tint = b.x * unpack4x8unorm(r0.z).rgb + b.y * unpack4x8unorm(r_a.z).rgb
+            + b.z * unpack4x8unorm(r_b.z).rgb;
+    }
     // `fs_opaque` and `solid_color` past their discards, which pass 1 already made.
     let texel = vis_sprite(t.uv, t.layer & 0x7fffu, du, dv);
     var color = texel * t.color;

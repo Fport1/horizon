@@ -3157,9 +3157,11 @@ registration path.
   `ColoredLight::new(at, rgb, radius, intensity)`). Rims trace the client's existing block outline edges,
   depth-tested against terrain. Lights add camera-local RGB illumination to the
   normal terrain/entity shaders, not gameplay light. Only the first eight rims
-  and eight lights are examined; positions must be within 32 blocks of the player,
+  and 256 lights are examined; rims must be within 32 blocks of the player and lights within 96,
   values must be finite and bounded, and source chunks must be loaded. At most
-  256 rim edges and 16 colored lights are rendered. Requests are frame-local,
+  256 rim edges and the 64 colored lights nearest the camera are rendered. A light
+  `with_cone(LightCone::new(direction, inner, outer))` is a flashlight or a spotlight: it reaches 48 blocks
+  with a strength up to 16, solid blocks take it by the pixel, and the nearest eight are drawn. Requests are frame-local,
   so disabling a native mod or leaving the world clears them without a retained
   state. Helpers `native_lit_block_name` and `native_flame_particle` read loaded
   blocks and emit a nearby vanilla flame particle; native mods must rate-limit

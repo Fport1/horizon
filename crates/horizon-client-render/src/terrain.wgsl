@@ -24,7 +24,7 @@ struct Globals {
     outline_params: vec4<f32>,
     // Horizon Extras' dynamic lights: camera-relative position and level (dynamic_light.rs).
     dynamic_lights: array<vec4<f32>, 16>,
-    colored_lights: array<vec4<f32>, 32>,
+    colored_lights: array<vec4<f32>, 128>,
     colored_count: vec4<u32>,
     emissive_layers: array<vec4<u32>, 128>,
     emissive_count: vec4<u32>,
@@ -259,8 +259,12 @@ struct TerrainOut {
     local: vec3<f32>,
     // terrain.vsh's chunkVisibility: the section's fade-in, from 16 blocks out.
     visibility: f32,
-    // The camera-relative height, for the water mirror's cut at the plane.
-    height: f32,
+    // The camera-relative position: the water mirror cuts at its height, the cone lights read it.
+    at: vec3<f32>,
+    // Along the face's normal, for the cone lights: a fragment's, zero without one.
+    across: vec3<f32>,
+    // The colour before its light, for the cone lights: the provoking vertex's, set only with one.
+    tint: vec3<f32>,
     emissive_layer: u32,
 }
 // `TerrainOut` in 5 interpolant locations instead of 11. A GPU's vertex stage pays for each
@@ -276,21 +280,29 @@ struct TerrainWire {
     @location(1) b: vec4<f32>,
     // `uv`, `spherical` and `cylindrical`.
     @location(2) c: vec4<f32>,
-    // `height` (read only by `fs_solid_mirror`, so other fragment shaders can drop this location).
-    @location(3) d: f32,
-    // `layer`, `emission`, `fade` and `emissive_layer`.
+    // `at`.
+    @location(3) d: vec3<f32>,
+    // `layer`, `emission` (the low byte, `tint` over it), `fade` and `emissive_layer`.
     @location(4) @interpolate(flat) e: vec4<u32>,
 }
 // Construct both stage records directly. Naga decorates their fields with Offset,
 // forbidden on function-local variables in SPIR-V 1.5+ (gfx-rs/wgpu#7696).
 fn to_wire(o: TerrainOut) -> TerrainWire {
+    var marks = o.emission;
+    if globals.colored_count.w > 0u {
+        marks |= pack4x8unorm(vec4(0.0, o.tint));
+    }
     return TerrainWire(o.clip, o.color, vec4(o.local, o.visibility),
-        vec4(o.uv, o.spherical, o.cylindrical), o.height,
-        vec4(o.layer, o.emission, o.fade, o.emissive_layer));
+        vec4(o.uv, o.spherical, o.cylindrical), o.at,
+        vec4(o.layer, marks, o.fade, o.emissive_layer));
 }
 fn from_wire(w: TerrainWire) -> TerrainOut {
-    return TerrainOut(w.clip, w.c.xy, w.e.x, w.a, w.c.z, w.c.w, w.e.y, w.e.z,
-        w.b.xyz, w.b.w, w.d, w.e.w);
+    var across = vec3(0.0);
+    if globals.colored_count.w > 0u {
+        across = cross(dpdx(w.d), dpdy(w.d));
+    }
+    return TerrainOut(w.clip, w.c.xy, w.e.x, w.a, w.c.z, w.c.w, w.e.y & 0xffu, w.e.z,
+        w.b.xyz, w.b.w, w.d, across, unpack4x8unorm(w.e.y).yzw, w.e.w);
 }
 // Whether a fading tile or section leaves this pixel out (gfx/lod.rs's
 // `fade_code`, `fade_out_code`). It fades in, or out, chunk by chunk: each
@@ -371,9 +383,53 @@ fn dynamic_block_light(pos: vec3<f32>) -> f32 {
     }
     return level * 16.0;
 }
+// A cone light (dynamic_light.rs's `cone`), a flashlight's or a spotlight's: `code` carries its
+// colour, axis and edge cosines packed in x, y and z, and its strength below zero in w. What it
+// adds at `pos` to a surface turned `facing` its way (0 edge on, 1 straight at it).
+fn cone_axis(code: f32) -> vec3<f32> {
+    let o = vec2(floor(code / 4096.0), code % 4096.0) / 2047.0 - 1.0;
+    let z = 1.0 - abs(o.x) - abs(o.y);
+    let folded = (1.0 - abs(o.yx)) * select(vec2(-1.0), vec2(1.0), o >= vec2(0.0));
+    return normalize(vec3(select(folded, o, z >= 0.0), z));
+}
+fn cone_light(to: vec3<f32>, reach: f32, code: vec4<f32>, facing: f32) -> vec3<f32> {
+    let d = length(to);
+    if d >= reach { return vec3(0.0); }
+    let outer = floor(code.z / 4096.0) / 2047.0 - 1.0;
+    let inner = (code.z % 4096.0) / 2047.0 - 1.0;
+    let spot = smoothstep(outer, max(inner, outer + 0.0005), dot(to / max(d, 0.001), cone_axis(code.y)));
+    let x = d / reach;
+    let fall = (1.0 - x * x) * (1.0 - x * x) / (1.0 + 0.05 * d * d);
+    let rgb = vec3(floor(code.x / 65536.0), floor(code.x / 256.0) % 256.0, code.x % 256.0) / 255.0;
+    // Bright near the lamp without burning out.
+    return rgb * 1.7 * (1.0 - exp(code.w * spot * fall * facing / 1.7));
+}
+// The cone lights, which come first, at a pixel of a solid face: their edge would show the block
+// corners if it were lit by vertex. `across` lies along the face's normal, either way.
+fn terrain_cones(pos: vec3<f32>, across: vec3<f32>) -> vec3<f32> {
+    let size = length(across);
+    let normal = select(vec3(0.0), across / max(size, 1e-20), size > 1e-10);
+    var rgb = vec3(0.0);
+    for (var i = 0u; i < min(globals.colored_count.w, 8u); i++) {
+        let at = globals.colored_lights[i * 2u];
+        let to = pos - at.xyz;
+        let facing = select(0.8, 0.15 + 0.85 * abs(dot(normal, normalize(to))), size > 1e-10);
+        rgb += cone_light(to, at.w, globals.colored_lights[i * 2u + 1u], facing);
+    }
+    return rgb;
+}
+// The point lights at a vertex, and the cones where nothing lights them by pixel.
+fn native_all_lights(pos: vec3<f32>) -> vec3<f32> {
+    var rgb = native_colored_light(pos);
+    for (var i = 0u; i < min(globals.colored_count.w, 8u); i++) {
+        let at = globals.colored_lights[i * 2u];
+        rgb += cone_light(pos - at.xyz, at.w, globals.colored_lights[i * 2u + 1u], 0.8);
+    }
+    return min(rgb, vec3(1.0));
+}
 fn native_colored_light(pos: vec3<f32>) -> vec3<f32> {
     var rgb = vec3(0.0);
-    for (var i = 0u; i < min(globals.colored_count.x, 16u); i++) {
+    for (var i = globals.colored_count.w; i < min(globals.colored_count.x, 64u); i++) {
         let at = globals.colored_lights[i * 2u];
         let color = globals.colored_lights[i * 2u + 1u];
         rgb += color.rgb * max(0.0, 1.0 - distance(pos, at.xyz) / at.w) * color.a;
@@ -438,7 +494,7 @@ fn opaque_quad(layer: u32, w: f32) -> bool {
 }
 fn left_out() -> TerrainOut {
     return TerrainOut(vec4(2.0, 2.0, 2.0, 1.0), vec2(0.0), 0u, vec4(0.0), 0.0, 0.0,
-        0u, 0u, vec3(0.0), 0.0, 0.0, 0u);
+        0u, 0u, vec3(0.0), 0.0, vec3(0.0), vec3(0.0), vec3(0.0), 0u);
 }
 @vertex fn vs_terrain_opaque(
     @location(0) position: vec3<f32>, @location(1) uv: vec2<u32>,
@@ -944,7 +1000,8 @@ fn terrain_vertex(position: vec3<f32>, uv: vec2<f32>, layer: u32, color: vec4<f3
             clamp((length(pos) - CHUNK_FULLY_VISIBLE_RANGE) / CHUNK_FULLY_VISIBLE_RANGE, 0.0, 1.0));
     }
     return TerrainOut(clip, uv, layer, lit, length(eye), max(length(eye.xz), abs(eye.y)),
-        emission, fade_code(w), position, visibility, pos.y, emissive_layer);
+        emission, fade_code(w), position, visibility, pos,
+        vec3(0.0), color.rgb, emissive_layer);
 }
 fn linear_fog(d: f32, start: f32, end: f32) -> f32 {
     if d <= start { return 0.0; }
@@ -995,7 +1052,7 @@ struct TerrainMsaa {
 // (`fog_ends.w`, camera-relative) would show above it in the mirror, so it is cut away.
 @fragment fn fs_solid_mirror(wire: TerrainWire) -> @location(0) vec4<f32> {
     let in = from_wire(wire);
-    if in.height < globals.fog_ends.w { discard; }
+    if in.at.y < globals.fog_ends.w { discard; }
     return solid_color(in);
 }
 fn solid_color(in: TerrainOut) -> vec4<f32> {
@@ -1040,6 +1097,11 @@ fn solid_light(finished: vec4<f32>) -> vec4<f32> {
     }
     return vec4(finished.rgb, 1.0);
 }
+// `lit`, a pixel of sprite texel `texel`, with what the cone lights add to it.
+fn cone_lit(in: TerrainOut, texel: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
+    let added = texel * in.tint * terrain_cones(in.at, in.across) * in.visibility;
+    return max(lit, min(lit + added, vec3(1.0)));
+}
 // `solid_finish` with the UV's screen gradients given (`sprite_at`).
 fn solid_finish_at(in: TerrainOut, texel: vec4<f32>, color: vec4<f32>, du: vec2<f32>,
                    dv: vec2<f32>) -> vec4<f32> {
@@ -1051,6 +1113,9 @@ fn solid_finish_at(in: TerrainOut, texel: vec4<f32>, color: vec4<f32>, du: vec2<
     // out without it.
     var emissive = 1.0;
     var lit = color.rgb;
+    if globals.colored_count.w > 0u {
+        lit = cone_lit(in, texel.rgb, lit);
+    }
     if HDR_LIGHTING && HDR_WRITE_LIGHT && globals.hdr_light.w != 0.0 && in.emission > 0u {
         let whole = in.emission > 4u;
         let tier = select(in.emission, in.emission - 4u, whole);
@@ -1096,6 +1161,9 @@ fn solid_finish_at(in: TerrainOut, texel: vec4<f32>, color: vec4<f32>, du: vec2<
     let texel = sprite(in.uv, in.layer & 0x7fffu);
     var color = texel * in.color;
     color = mix(globals.fog_color * vec4(1.0, 1.0, 1.0, color.a), color, in.visibility);
+    if globals.colored_count.w > 0u {
+        color = vec4(cone_lit(in, texel.rgb, color.rgb), color.a);
+    }
     if color.a < 0.01 { discard; }
     let finished = apply_fog(color, in.spherical, in.cylindrical);
     if HDR_WRITE_LIGHT && globals.hdr_light.w != 0.0 {
@@ -1121,7 +1189,7 @@ struct NativeFluidOut {
     let block = max(f32(light.y), dynamic_block_light(position));
     var lit = color * sample_lightmap(f32(light.x) / 16.0, block / 16.0);
     if globals.colored_count.x > 0u {
-        lit = vec4(min(lit.rgb + color.rgb * native_colored_light(position), vec3(1.0)), lit.a);
+        lit = vec4(min(lit.rgb + color.rgb * native_all_lights(position), vec3(1.0)), lit.a);
     }
     return NativeFluidOut(globals.view_proj * vec4(world_warp_point(position), 1.0), uv, lit, u32(sprite.x),
         length(position), max(length(position.xz), abs(position.y)));
@@ -1155,7 +1223,7 @@ struct NativeModelOut {
     let lighting = sample_lightmap(f32(light.x) / 16.0, block / 16.0);
     var lit = color * lighting;
     if globals.colored_count.x > 0u {
-        lit = vec4(min(lit.rgb + color.rgb * native_colored_light(position), vec3(1.0)), lit.a);
+        lit = vec4(min(lit.rgb + color.rgb * native_all_lights(position), vec3(1.0)), lit.a);
     }
     // Light's two high bytes carry the overlay strength and red/white selector.
     let amount = f32(light.z) / 255.0;

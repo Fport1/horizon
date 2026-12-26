@@ -1136,7 +1136,7 @@ struct Globals {
     outline_params: [f32; 4],
     /// Horizon Extras' dynamic lights: camera-relative position and level (`dynamic_light`).
     dynamic_lights: [[f32; 4]; crate::dynamic_light::MAX],
-    colored_lights: [crate::dynamic_light::Colored; crate::dynamic_light::MAX],
+    colored_lights: [crate::dynamic_light::Colored; crate::dynamic_light::MAX_COLORED],
     colored_count: [u32; 4],
     emissive_layers: [[u32; 4]; crate::native_emissive::MAX],
     emissive_count: [u32; 4],
@@ -8965,19 +8965,19 @@ impl Renderer {
                 lights
             },
             colored_lights: {
-                let mut lights = [[[0.0; 4]; 2]; crate::dynamic_light::MAX];
+                let mut lights = [[[0.0; 4]; 2]; crate::dynamic_light::MAX_COLORED];
                 for (to, from) in lights.iter_mut().zip(frame.colored_lights) {
                     *to = *from;
                 }
                 lights
             },
             colored_count: [
-                frame.colored_lights.len().min(crate::dynamic_light::MAX) as u32,
+                frame.colored_lights.len().min(crate::dynamic_light::MAX_COLORED) as u32,
                 // PvP & HUD's hit colour: entity.wgsl's hurt texel, 0 for vanilla's.
                 frame.look.hurt_texel,
                 // PvP & HUD's glint colour: entity.wgsl's `tinted_glint`, 0 for vanilla's.
                 frame.look.glint,
-                0,
+                crate::dynamic_light::cones(frame.colored_lights),
             ],
             emissive_layers: {
                 let mut layers = [[0; 4]; crate::native_emissive::MAX];

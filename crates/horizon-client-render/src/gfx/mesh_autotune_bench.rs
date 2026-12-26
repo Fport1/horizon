@@ -324,7 +324,7 @@ fn build_scene(req: &BenchRequest<'_>) -> BenchScene {
         crumbling_sprite: [0.0; 4],
         outline_params: [0.0; 4],
         dynamic_lights: [[0.0; 4]; 16],
-        colored_lights: [[[0.0; 4]; 2]; 16],
+        colored_lights: [[[0.0; 4]; 2]; crate::dynamic_light::MAX_COLORED],
         colored_count: [0; 4],
         emissive_layers: [[0; 4]; 128],
         emissive_count: [0; 4],

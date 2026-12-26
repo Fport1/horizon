@@ -22,7 +22,7 @@ struct Globals {
     outline_params: vec4<f32>,
     // Horizon Extras' dynamic lights: camera-relative position and level (dynamic_light.rs).
     dynamic_lights: array<vec4<f32>, 16>,
-    colored_lights: array<vec4<f32>, 32>,
+    colored_lights: array<vec4<f32>, 128>,
     colored_count: vec4<u32>,
     emissive_layers: array<vec4<u32>, 128>,
     emissive_count: vec4<u32>,
@@ -125,11 +125,36 @@ fn dynamic_block_light(pos: vec3<f32>) -> f32 {
     }
     return level * 16.0;
 }
+// A cone light (dynamic_light.rs's `cone`), a flashlight's or a spotlight's: `code` carries its
+// colour, axis and edge cosines packed in x, y and z, and its strength below zero in w. What it
+// adds at `pos` to a surface turned `facing` its way (0 edge on, 1 straight at it).
+fn cone_axis(code: f32) -> vec3<f32> {
+    let o = vec2(floor(code / 4096.0), code % 4096.0) / 2047.0 - 1.0;
+    let z = 1.0 - abs(o.x) - abs(o.y);
+    let folded = (1.0 - abs(o.yx)) * select(vec2(-1.0), vec2(1.0), o >= vec2(0.0));
+    return normalize(vec3(select(folded, o, z >= 0.0), z));
+}
+fn cone_light(to: vec3<f32>, reach: f32, code: vec4<f32>, facing: f32) -> vec3<f32> {
+    let d = length(to);
+    if d >= reach { return vec3(0.0); }
+    let outer = floor(code.z / 4096.0) / 2047.0 - 1.0;
+    let inner = (code.z % 4096.0) / 2047.0 - 1.0;
+    let spot = smoothstep(outer, max(inner, outer + 0.0005), dot(to / max(d, 0.001), cone_axis(code.y)));
+    let x = d / reach;
+    let fall = (1.0 - x * x) * (1.0 - x * x) / (1.0 + 0.05 * d * d);
+    let rgb = vec3(floor(code.x / 65536.0), floor(code.x / 256.0) % 256.0, code.x % 256.0) / 255.0;
+    // Bright near the lamp without burning out.
+    return rgb * 1.7 * (1.0 - exp(code.w * spot * fall * facing / 1.7));
+}
 fn native_colored_light(pos: vec3<f32>) -> vec3<f32> {
     var rgb = vec3(0.0);
-    for (var i = 0u; i < min(globals.colored_count.x, 16u); i++) {
+    for (var i = 0u; i < min(globals.colored_count.x, 64u); i++) {
         let at = globals.colored_lights[i * 2u];
         let color = globals.colored_lights[i * 2u + 1u];
+        if color.w < 0.0 {
+            rgb += cone_light(pos - at.xyz, at.w, color, 0.8);
+            continue;
+        }
         rgb += color.rgb * max(0.0, 1.0 - distance(pos, at.xyz) / at.w) * color.a;
     }
     return min(rgb, vec3(1.0));

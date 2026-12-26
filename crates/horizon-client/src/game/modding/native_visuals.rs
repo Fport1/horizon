@@ -26,17 +26,57 @@ impl FrameVisuals {
         dynamic_light::select_colored(
             self.mod_lights
                 .into_iter()
-                .map(|l| (l.at, l.rgb, l.radius, l.intensity))
-                .chain(particle_lights)
+                .map(|l| (l.at, l.rgb, l.radius, l.intensity, cone(&l)))
+                .chain(
+                    particle_lights
+                        .into_iter()
+                        .map(|(at, rgb, radius, strength)| (at, rgb, radius, strength, None)),
+                )
                 .chain(
                     self.item_lights
                         .into_iter()
-                        .map(|l| (l.at, l.rgb, l.radius, l.intensity)),
+                        .map(|l| (l.at, l.rgb, l.radius, l.intensity, None)),
                 ),
             camera,
         )
     }
 }
+
+/// The cone of a light [`shines`] let through.
+fn cone(light: &mod_api::ColoredLight) -> Option<dynamic_light::Cone> {
+    let cone = light.cone?;
+    Some(dynamic_light::Cone {
+        axis: glam::Vec3::from(cone.direction).normalize(),
+        inner: cone.inner.to_radians().cos(),
+        outer: cone.outer.to_radians().cos(),
+    })
+}
+
+/// Whether a mod's light has a colour, reach, strength and cone the shaders take.
+fn shines(light: &mod_api::ColoredLight) -> bool {
+    let (reach, strength) = match light.cone {
+        Some(_) => (48.0, 16.0),
+        None => (16.0, 1.0),
+    };
+    light.rgb <= 0xffffff
+        && (0.25..=reach).contains(&light.radius)
+        && (0.0..=strength).contains(&light.intensity)
+        && light.cone.is_none_or(|cone| {
+            glam::Vec3::from(cone.direction)
+                .try_normalize()
+                .is_some()
+                && (0.0..=90.0).contains(&cone.outer)
+                && (0.0..=cone.outer).contains(&cone.inner)
+        })
+}
+
+/// How far from the player a mod's block rim shows, in blocks.
+const RIM_REACH: f64 = 32.0;
+/// How far from the player a mod's coloured light shines, in blocks: as far as dynamic lights do.
+const LIGHT_REACH: f64 = 96.0;
+/// The coloured lights examined a frame. The nearest `dynamic_light::MAX_COLORED` are drawn, so a mod
+/// may hand over more than show and leave the choice to the engine.
+const MAX_LIGHT_REQUESTS: usize = 256;
 
 fn rim_target_valid(
     loaded: bool,
@@ -80,12 +120,12 @@ impl Game<'_> {
         let mut rims = Vec::new();
         let mut lights = Vec::new();
         self.native_visuals(&mut rims, &mut lights);
-        let close = |at: [f64; 3]| {
+        let within = |at: [f64; 3], reach: f64| {
             at.iter().all(|v| v.is_finite())
                 && (at[0] - player.x).powi(2)
                     + (at[1] - player.y).powi(2)
                     + (at[2] - player.z).powi(2)
-                    <= 1024.0
+                    <= reach * reach
         };
         let mut edges = 0;
         for rim in rims.into_iter().take(8) {
@@ -94,7 +134,7 @@ impl Game<'_> {
             if edges >= 256
                 || !rim.width.is_finite()
                 || !(0.5..=4.0).contains(&rim.width)
-                || !close(pos.map(|v| f64::from(v) + 0.5))
+                || !within(pos.map(|v| f64::from(v) + 0.5), RIM_REACH)
                 || !rim_target_valid(
                     self.world
                         .chunks
@@ -152,14 +192,10 @@ impl Game<'_> {
                 edges += 1;
             }
         }
-        lights.truncate(8);
+        lights.truncate(MAX_LIGHT_REQUESTS);
         lights.retain(|l| {
-            close(l.at)
-                && l.rgb <= 0xffffff
-                && l.radius.is_finite()
-                && (0.25..=16.0).contains(&l.radius)
-                && l.intensity.is_finite()
-                && (0.0..=1.0).contains(&l.intensity)
+            within(l.at, LIGHT_REACH)
+                && shines(l)
                 && self.world.chunks.contains_key(&(
                     (l.at[0].floor() as i32).div_euclid(16),
                     (l.at[2].floor() as i32).div_euclid(16),
@@ -172,8 +208,26 @@ impl Game<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::rim_target_valid;
+    use super::{cone, rim_target_valid, shines};
     use horizon_world::registry::BlockStateId;
+
+    #[test]
+    fn a_cone_reaches_farther_and_a_wrong_one_does_not_shine() {
+        use mod_api::{ColoredLight, LightCone};
+        let lamp = |radius, strength| ColoredLight::new([0.0; 3], 0xFFF5E6, radius, strength);
+        assert!(!shines(&lamp(40.0, 10.0)));
+        let with = |direction, inner, outer| {
+            lamp(40.0, 10.0).with_cone(LightCone::new(direction, inner, outer))
+        };
+        let light = with([0.0, 0.0, 2.0], 20.0, 60.0);
+        assert!(shines(&light));
+        let got = cone(&light).unwrap();
+        assert_eq!(got.axis, glam::Vec3::Z);
+        assert!((got.outer - 0.5).abs() < 1e-6);
+        assert!(!shines(&with([0.0; 3], 20.0, 60.0)), "no direction");
+        assert!(!shines(&with([0.0, 1.0, 0.0], 61.0, 60.0)));
+        assert!(!shines(&with([0.0, 1.0, 0.0], 0.0, f32::NAN)));
+    }
 
     /// A rim and a light a mod builds with their constructors and pushes from `visuals` reach
     /// the frame: the rim as outline edges in its colour and width, the light in its colour.

@@ -1,0 +1,3 @@
+ids = ["field:ColoredLight::cone", "fn:ColoredLight::with_cone", "fn:LightCone::new", "type:LightCone"]
+why = "A mod's light shone all around, by vertex and up to 16 blocks: no flashlight, spotlight or lighthouse. A cone is lit by pixel on solid blocks, so its edge is round."
+migrate = "Additive; a light without a cone is what it was."
