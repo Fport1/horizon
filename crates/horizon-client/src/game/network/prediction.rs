@@ -530,6 +530,21 @@ impl Game<'_> {
         }
     }
 
+    /// Whether guest `conn`'s client may launch with the riptide trident in `off_hand` or the main
+    /// hand where it stands: it may be wet, or the trident's parts grant `trident_riptide`.
+    fn guest_may_riptide(&mut self, conn: u32, off_hand: bool) -> bool {
+        self.guest_may_be_wet(conn)
+            || self.as_guest(conn, |game| {
+                let stack = if off_hand {
+                    game.offhand.clone()
+                } else {
+                    game.inventory.get(game.selected).cloned().flatten()
+                };
+                stack.is_some_and(|stack| game.may_riptide(&stack))
+            })
+            .unwrap_or(false)
+    }
+
     /// ServerboundUseItemPacket from guest `conn` for `off_hand` or the main hand, before the
     /// server's own use: a Riptide trident there, not one use from breaking (`TridentItem.use`),
     /// is a charge the client may have started. Any other use ends one (a client that charges
@@ -557,7 +572,7 @@ impl Game<'_> {
             })
             .unwrap_or(0.0);
         let riptide = strength.is_finite() && strength > 0.0;
-        let wet = riptide && self.guest_may_be_wet(conn);
+        let wet = riptide && self.guest_may_riptide(conn, off_hand);
         let Some(host) = self.lan.as_mut() else {
             return;
         };
@@ -603,7 +618,11 @@ impl Game<'_> {
         let Some((low, high)) = bounds else {
             return;
         };
-        if !low.is_finite() || !high.is_finite() || high <= 0.0 || !self.guest_may_be_wet(conn) {
+        if !low.is_finite()
+            || !high.is_finite()
+            || high <= 0.0
+            || !self.guest_may_riptide(conn, charge.off_hand)
+        {
             return;
         }
         let Some(host) = self.lan.as_mut() else {

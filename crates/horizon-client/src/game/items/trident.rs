@@ -150,7 +150,7 @@ impl Game<'_> {
             return false;
         }
         let riptide = self.trident_spin_strength_live(stack) > 0.0;
-        if self.trident_next_damage_will_break(stack) || (riptide && !self.in_water_or_rain()) {
+        if self.trident_next_damage_will_break(stack) || (riptide && !self.may_riptide(stack)) {
             return false;
         }
         self.start_using_item();
@@ -252,7 +252,7 @@ impl Game<'_> {
         let strength = self.trident_spin_strength_live(&stack);
         let riptide = strength > 0.0;
         // `releaseUsing` checks the wet/passenger conditions, then nextDamageWillBreak again.
-        if riptide && (!self.in_water_or_rain() || self.riding.is_some()) {
+        if riptide && (!self.may_riptide(&stack) || self.riding.is_some()) {
             return;
         }
         if self.trident_next_damage_will_break(&stack) {

@@ -17,7 +17,7 @@ impl ItemPart for CarvingTool {
 
 Attach this Part to your item with the registrar's `item_part` method. This grants pumpkin carving only: `shears_harvest` is a separate ability for mob and dispenser shearing. `shield_block` permits blocking and uses the stack's blocking component, or the default component when absent. Leave unknown abilities unchanged.
 
-The game asks these 14 abilities (`host.item_abilities()` returns them sorted) at the following action sites:
+The game asks these 15 abilities (`host.item_abilities()` returns them sorted) at the following action sites:
 
 | Ability | Consumers |
 | --- | --- |
@@ -34,6 +34,7 @@ The game asks these 14 abilities (`host.item_abilities()` returns them sorted) a
 | `shovel_douse` | Dousing a lit campfire (server and client prediction). |
 | `spyglass_scope` | Scoping FOV (`Player.isScoping`), spectated player FOV, and an avatar holding the spyglass to its eye. |
 | `sword_sweep` | Melee sweep attacks (shared by client prediction and server). |
+| `trident_riptide` | Launching with a riptide trident (`TridentItem.use` and `releaseUsing`, server and client prediction). Vanilla's answer is whether the player is in water or rain. |
 | `trident_throw` | Throwing a trident (`TridentItem.use`; a denial stops the throw, while a grant does nothing for other items). |
 
 `event.can_perform` starts with vanilla's answer. Set it to `true` to grant an ability or `false` to deny it. The answer controls permission, not the action's world effects or item wear.

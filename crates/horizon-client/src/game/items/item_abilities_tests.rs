@@ -39,6 +39,38 @@ impl Hooks for Mod {
     }
 }
 
+#[test]
+fn a_part_lets_a_dry_trident_launch() {
+    crate::game::in_own_process(
+        "game::item_abilities_tests::a_part_lets_a_dry_trident_launch",
+        || {
+            let part = |item, grants, denies| Abilities {
+                item,
+                grants,
+                denies,
+            };
+            let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
+                "abilities",
+                Box::new(Mod(vec![
+                    part("minecraft:trident", &[ability::TRIDENT_RIPTIDE], &[]),
+                ])),
+            )]
+            .into();
+            mod_platform::testing::with_mods(mods, || {
+                crate::game::native_entity_refs::tests::with_game(|game| {
+                    field(game);
+                    let position = Vec3::new(0.5, 66.0, 0.5);
+                    game.player =
+                        Some(super::PlayerMotion::new(game.motion, position).unwrap());
+                    assert!(!game.in_water_or_rain());
+                    assert!(game.may_riptide(&ItemStack::new("minecraft:trident", 1)));
+                    assert!(!game.may_riptide(&ItemStack::new("minecraft:stick", 1)));
+                });
+            });
+        },
+    );
+}
+
 /// A serving level with one chunk of air and a pumpkin at (4, 64, 4).
 fn field(game: &mut Game<'_>) {
     game.options.dedicated = Some(Vec::new());
@@ -544,10 +576,10 @@ fn parts_answer_the_abilities_at_every_site_isolated() {
                 "granted firestarter_light stack must survive priming TNT in survival"
             );
 
-            // 4. host.item_abilities() returns all 14 ability names, sorted.
+            // 4. host.item_abilities() returns all 15 ability names, sorted.
             let abilities = seen_abilities.lock().unwrap().clone();
             assert_eq!(abilities, ability::names());
-            assert_eq!(abilities.len(), 14);
+            assert_eq!(abilities.len(), 15);
             let mut sorted = abilities.clone();
             sorted.sort();
             assert_eq!(abilities, sorted);

@@ -32,10 +32,12 @@ pub(in crate::game) mod ability {
     pub const SPYGLASS_SCOPE: &str = "spyglass_scope";
     /// Melee sweep attack (`Player.isSweepAttack`).
     pub const SWORD_SWEEP: &str = "sword_sweep";
+    /// Launching with a riptide trident (`TridentItem.use`, `releaseUsing`).
+    pub const TRIDENT_RIPTIDE: &str = "trident_riptide";
     /// Throwing a trident (`TridentItem.use`).
     pub const TRIDENT_THROW: &str = "trident_throw";
 
-    /// All 14 vanilla item abilities the game asks, sorted.
+    /// All 15 vanilla item abilities the game asks, sorted.
     pub(in crate::game) fn names() -> Vec<String> {
         [
             BRUSH_BRUSH,
@@ -51,6 +53,7 @@ pub(in crate::game) mod ability {
             SHOVEL_DOUSE,
             SPYGLASS_SCOPE,
             SWORD_SWEEP,
+            TRIDENT_RIPTIDE,
             TRIDENT_THROW,
         ]
         .into_iter()
@@ -104,6 +107,13 @@ impl Game<'_> {
                 "minecraft:flint_and_steel" | "minecraft:fire_charge"
             ),
         )
+    }
+
+    /// Whether the player may launch with the riptide trident `stack` where it stands: in water
+    /// or rain, or where its parts grant `trident_riptide`.
+    pub(in crate::game) fn may_riptide(&mut self, stack: &ItemStack) -> bool {
+        let wet = self.in_water_or_rain();
+        self.stack_can_perform(stack, ability::TRIDENT_RIPTIDE, wet)
     }
 
     /// Whether `stack` carries the `blocks_attacks` component (its own, or its item's unless

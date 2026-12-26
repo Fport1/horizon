@@ -659,10 +659,10 @@ impl Game<'_> {
                 }
             }
             "trident" => {
-                // TridentItem.use: not about to break, and Riptide needs water or rain.
+                // TridentItem.use: not about to break, and Riptide needs water or rain (or a mod).
                 let riptide = self.trident_spin_strength(&stack) > 0.0;
                 if self.trident_next_damage_will_break(&stack)
-                    || (riptide && !self.in_water_or_rain())
+                    || (riptide && !self.may_riptide(&stack))
                 {
                     return None;
                 }
