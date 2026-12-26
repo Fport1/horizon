@@ -79,6 +79,19 @@ pub trait ClientOptionsClientHost {
         value: ClientOptionValue,
     ) -> Result<(), ClientOptionError>;
     /// Side: client.
+    /// Selects or deselects a resource pack a mod registered in `add_pack_finders`, named by the
+    /// `location` it was registered with, as the player would on the Resource Packs screen: it is
+    /// saved in `options.txt`, goes above the other packs, and the resources reload. Asking for
+    /// what is already so reloads nothing. False, changing nothing, for a location no mod
+    /// registered as a resource pack. A reload takes a moment and shows the reload overlay, so
+    /// switch where one is expected (a season's menus, the end of a story).
+    #[access(ClientSetup)]
+    fn set_mod_resource_pack(&mut self, location: &str, on: bool) -> bool;
+    /// Side: client.
+    /// Whether that pack is selected, see [`Self::set_mod_resource_pack`].
+    #[access(ClientSetup)]
+    fn mod_resource_pack(&self, location: &str) -> bool;
+    /// Side: client.
     /// The live glyph for a vanilla gameplay mapping id such as `key.jump` or `key.attack`.
     /// Uses the last input method and that device's current binding. Returns `None` for unknown or
     /// unbound actions, including actions without a button binding in controller mode.
