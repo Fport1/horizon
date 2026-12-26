@@ -35,6 +35,14 @@ impl Game<'_> {
         }
     }
 
+    /// The UUIDs with a player file in this world, sorted; none on a client or a remote world.
+    pub(super) fn saved_player_uuids(&self) -> Vec<u128> {
+        if self.remote.is_some() {
+            return Vec::new();
+        }
+        playerdata::saved(&self.world_root)
+    }
+
     /// Replaces the player file of `uuid` with `data`, refusing while the player is connected.
     pub(super) fn set_offline_player_data(
         &mut self,
@@ -136,6 +144,12 @@ mod tests {
             let read = game.offline_player_data(42).unwrap();
             assert_eq!(read.get(&"Score".into()), Some(&Tag::Int(7)));
             assert_eq!(game.offline_player_data(43), None, "another UUID");
+            // A backup and a file that is no player's are not listed.
+            for other in ["00000000-0000-0000-0000-00000000002b.dat_old", "notes.dat"] {
+                std::fs::write(playerdata::directory(dir.path()).join(other), "").unwrap();
+            }
+            write_dat(&playerdata::path(dir.path(), 7), Tag::Compound(Compound::new())).unwrap();
+            assert_eq!(game.saved_player_uuids(), [7, 42]);
         });
     }
 

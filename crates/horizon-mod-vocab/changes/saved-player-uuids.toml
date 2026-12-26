@@ -1,0 +1,3 @@
+ids = ["method:PlayersServerHost::saved_player_uuids"]
+why = "A mod could read a saved player's file only when it already knew their UUID, and a wasm mod cannot list the world's directory: an administration screen had no way to show the players who are not online."
+migrate = "Additive."

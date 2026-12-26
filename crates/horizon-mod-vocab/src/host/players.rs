@@ -177,6 +177,13 @@ pub trait PlayersServerHost {
     #[access(WorldOnly)]
     fn offline_player_data(&self, uuid: u128) -> Option<Compound>;
     /// Side: server.
+    /// The UUIDs of the players this world has a saved player file of (`players/data/<uuid>.dat`),
+    /// online or not, sorted: whom `offline_player_data` can read, and `profile_by_uuid` may
+    /// name. It lists the directory, so ask when a screen or a command needs it, not every tick.
+    /// Empty on a client and in a remote world.
+    #[access(WorldOnly)]
+    fn saved_player_uuids(&self) -> Vec<u128>;
+    /// Side: server.
     /// Writes `data` as the saved player file of the player with this UUID, replacing it whole, as
     /// `write_dat` writes a save. Refuses with nothing written: `NoServer` on a client or a remote
     /// world, `Online` while the player is connected (write them with the player writes instead),

@@ -38,6 +38,23 @@ pub fn path(world: &Path, uuid: u128) -> PathBuf {
     directory_path(world).join(format!("{}.dat", uuid_string(uuid)))
 }
 
+/// The players `world` has a file of (`<uuid>.dat`), sorted.
+pub fn saved(world: &Path) -> Vec<u128> {
+    let Ok(files) = std::fs::read_dir(directory_path(world)) else {
+        return Vec::new();
+    };
+    let mut uuids: Vec<u128> = files
+        .flatten()
+        .filter_map(|file| {
+            let name = file.file_name();
+            let hex = name.to_str()?.strip_suffix(".dat")?.replace('-', "");
+            (hex.len() == 32).then(|| u128::from_str_radix(&hex, 16).ok())?
+        })
+        .collect();
+    uuids.sort_unstable();
+    uuids
+}
+
 /// `UUIDUtil.uuidToIntArray`.
 pub fn uuid_ints(uuid: u128) -> [i32; 4] {
     [
