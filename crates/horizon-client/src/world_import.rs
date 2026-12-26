@@ -94,7 +94,9 @@ impl Fields {
         if let Tag::Compound(namespaces) = attachments
             && let Tag::Compound(names) = (namespaces.entry(self.namespace.clone())).or_insert_with(empty)
         {
-            (names.entry(self.name.clone())).or_insert(Tag::Compound(taken));
+            // As the attachment store saves a value: under `value`, beside its policies
+            let kept = Compound::from([("value".into(), Tag::Compound(taken))]);
+            (names.entry(self.name.clone())).or_insert(Tag::Compound(kept));
         }
     }
 }
@@ -122,7 +124,7 @@ mod tests {
             r#"{Entities: [
                 {id: "ruby:golem", Mood: 3, Rank: "old", Health: 9.0f, "horizon:attachments": {other: {a: {}}}},
                 {id: "minecraft:pig", Mood: 1, Passengers: [{id: "ruby:golem", Mood: 7}]},
-                {id: "ruby:golem", Mood: 5, "horizon:attachments": {ruby: {java: {Mood: 4}}}}]}"#,
+                {id: "ruby:golem", Mood: 5, "horizon:attachments": {ruby: {java: {value: {Mood: 4}}}}}]}"#,
         );
         rules().entity_data(&mut chunk);
         assert_eq!(
@@ -130,11 +132,39 @@ mod tests {
             snbt(
                 r#"{Entities: [
                     {id: "ruby:golem", Health: 9.0f,
-                     "horizon:attachments": {other: {a: {}}, ruby: {java: {Mood: 3, Rank: "old"}}}},
+                     "horizon:attachments": {other: {a: {}}, ruby: {java: {value: {Mood: 3, Rank: "old"}}}}},
                     {id: "minecraft:pig", Mood: 1,
-                     Passengers: [{id: "ruby:golem", "horizon:attachments": {ruby: {java: {Mood: 7}}}}]},
-                    {id: "ruby:golem", "horizon:attachments": {ruby: {java: {Mood: 4}}}}]}"#
+                     Passengers: [{id: "ruby:golem", "horizon:attachments": {ruby: {java: {value: {Mood: 7}}}}}]},
+                    {id: "ruby:golem", "horizon:attachments": {ruby: {java: {value: {Mood: 4}}}}}]}"#
             )
         );
+    }
+
+    /// What a mod does with it: the entity's attachments are loaded and its own type reads them.
+    #[test]
+    fn a_mod_reads_the_taken_fields_through_its_attachment_type() {
+        use horizon_mod_runtime::attachments::{AttachmentCodec, AttachmentType, Attachments, Holder};
+        static JAVA: AttachmentType<Compound> = AttachmentType {
+            namespace: "ruby",
+            name: "java",
+            default: Compound::new,
+            codec: Some(AttachmentCodec {
+                encode: |data| Ok(data.clone()),
+                decode: |data| Ok(data.clone()),
+            }),
+            copy_on_death: false,
+            sync: false,
+        };
+        let mut chunk = snbt(r#"{Entities: [{id: "ruby:golem", Mood: 3}]}"#);
+        rules().entity_data(&mut chunk);
+        let Some(Tag::List(entities)) = chunk.get("Entities") else {
+            panic!("the entities stay");
+        };
+        let Some(Tag::Compound(saved)) = entities[0].get(ATTACHMENTS_KEY) else {
+            panic!("the golem has attachments");
+        };
+        let mut golem = Attachments::from_nbt(saved.clone());
+        let read = JAVA.get_existing(&mut golem, Holder::Entity(1)).unwrap();
+        assert_eq!(read, Some(Compound::from([("Mood".into(), Tag::Int(3))])));
     }
 }
