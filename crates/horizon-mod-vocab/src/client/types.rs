@@ -1141,7 +1141,7 @@ pub struct ColoredLight {
     /// The light's strength.
     pub intensity: f32,
     /// Shines only within this cone, a flashlight's or a spotlight's; `None` shines all around.
-    #[wire(since = 5, absent = None)]
+    #[wire(since = 7, absent = None)]
     pub cone: Option<LightCone>,
 }
 

@@ -75,6 +75,8 @@ under the same names. Angles are in degrees, interpolated to the frame.
 | `is_upside_down`, `is_baby`, `is_in_water`, `has_red_overlay` | Named Dinnerbone or Grumm; a baby; in water; hurt or dying. |
 | `pose` | Its stance (`Pose::Standing`, `Pose::Sleeping`, `Pose::Crouching`...). |
 | `bed_orientation` | The way the bed it sleeps in faces, while it sleeps in one. |
+| `attack_time` | How far its arm swing is, 0 (none) to 1 (`attackTime`). |
+| `is_aggressive` | A mob going for its target (`Mob.isAggressive`): a zombie's raised arms, a skeleton's drawn bow. |
 
 A living renderer replaces the type's whole renderer: its model and its vanilla layers (armour, held
 items, a worn head), as a NeoForge `LivingEntityRenderer` does. Vanilla's turn, scale and death

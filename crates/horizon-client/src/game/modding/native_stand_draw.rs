@@ -78,6 +78,8 @@ fn stand_state(a: &ArmorStand, in_water: bool, partial: f32) -> EntityRenderStat
         has_red_overlay: a.hurt_time > 0 || a.death_time > 0,
         pose: mod_api::Pose::Standing,
         bed_orientation: None,
+        attack_time: 0.0,
+        is_aggressive: false,
     };
     mod_api::__private::built::EntityRenderState {
         id: a.id,

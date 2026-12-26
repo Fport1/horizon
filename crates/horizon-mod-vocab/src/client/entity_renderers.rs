@@ -260,6 +260,13 @@ pub struct LivingRenderState {
     pub pose: crate::Pose,
     /// `bedOrientation`: the way the bed it sleeps in faces, while it sleeps in one.
     pub bed_orientation: Option<crate::Direction>,
+    /// `attackTime`: how far its arm swing is, 0 (none) to 1, a punch's or a melee attack's.
+    #[wire(since = 7, absent = 0.0)]
+    pub attack_time: f32,
+    /// `Mob.isAggressive`: a mob going for its target (a zombie's raised arms, a skeleton's
+    /// drawn bow). False for a player.
+    #[wire(since = 7, absent = false)]
+    pub is_aggressive: bool,
 }
 /// What a dropped item entity's frame adds to [`EntityRenderState`]: the stack it shows and
 /// the numbers a redraw needs to match the vanilla dropped item. Plain values shared by
