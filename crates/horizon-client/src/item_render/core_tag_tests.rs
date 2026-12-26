@@ -17,6 +17,7 @@ fn quad(entity_sprite: Option<[f32; 2]>, oit: bool) -> ItemQuad {
         light_emission: 0,
         cull_back: false,
         translucent: false,
+        additive: false,
         oit,
         entity_sprite,
     }

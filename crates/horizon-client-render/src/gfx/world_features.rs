@@ -25,6 +25,8 @@ pub(super) struct QuadCounts {
     pub(super) native_translucent_quads: u32,
     pub(super) dynamic_opaque_quads: u32,
     pub(super) dynamic_translucent_quads: u32,
+    /// The mods' added quads, the last of the world's materials.
+    pub(super) additive_entity_quads: u32,
     /// The posed models' vertices, at the start of the entity quads.
     pub(super) posed: u32,
     /// All the quads above.
@@ -64,6 +66,7 @@ impl Renderer {
             native_translucent_quads,
             dynamic_opaque_quads,
             dynamic_translucent_quads,
+            additive_entity_quads,
             posed,
             world_quads,
             base_quads,
@@ -130,7 +133,8 @@ impl Renderer {
             - native_cutout_mipped_quads
             - native_translucent_quads
             - dynamic_opaque_quads
-            - dynamic_translucent_quads;
+            - dynamic_translucent_quads
+            - additive_entity_quads;
         for (i, count) in [
             native_solid_quads,
             native_cutout_quads,

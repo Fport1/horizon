@@ -618,6 +618,16 @@ pub trait BlockEntityDrawContext {
     fn unlit(&mut self, on: bool) {
         unimplemented!("BlockEntityDrawContext::draw_unlit")
     }
+    /// What is drawn next is added to the picture instead of laid over it while `on`, until
+    /// `additive(false)` or the end of the draw: the texture times the tint and the light, scaled
+    /// by the texture's alpha (vanilla's `BlendFunction.LIGHTNING`: source alpha, one), as a glow,
+    /// a halo or an energy blade needs. It hides nothing behind it and black adds nothing. With
+    /// `unlit(true)` it glows the same in the dark. It covers quads, boxes, blocks, models, model
+    /// parts and items, without their enchantment glint; text, terrain models, fluids and
+    /// `textured_quad` are unchanged. Off when a draw starts.
+    fn additive(&mut self, on: bool) {
+        unimplemented!("BlockEntityDrawContext::draw_additive")
+    }
     /// In an entity layer (`EntityRenderLayer::submit`), moves what is drawn next into vanilla's
     /// model frame of the entity: the pose `LivingEntityRenderer` draws the model and its layers
     /// in, after the bed offset, the entity's scale, `setupRotations` (lying in a bed, the swim

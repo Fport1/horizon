@@ -106,10 +106,14 @@ fn clip_triangle(tri: [Point; 3], rect: [f32; 4]) -> Vec<Point> {
 /// quad's tint alpha is dropped (vanilla's `item.fsh` tests texel alpha first and
 /// blends nothing, #22148); a translucent quad keeps it.
 pub fn lit_color(q: &ItemQuad, lights: (Vec3, Vec3)) -> u32 {
-    let light = crate::block_entity_render::diffuse(q.normal, lights);
+    let light = if q.additive {
+        1.0
+    } else {
+        crate::block_entity_render::diffuse(q.normal, lights)
+    };
     let [a, r, g, b] = q.color.to_be_bytes();
     let c = |v: u8| (f32::from(v) * light) as u8;
-    let a = if q.translucent { a } else { 255 };
+    let a = if q.translucent || q.additive { a } else { 255 };
     crate::hud::rgba(c(r), c(g), c(b), a)
 }
 fn emit(batch: &mut HudBatch, fan: &[Point], color: impl Fn(Vec2) -> u32, glint: Option<&Glint>) {
@@ -341,7 +345,10 @@ struct DrawnLayer {
 impl DrawnLayer {
     fn of(layer: &super::LayerRender) -> Option<Self> {
         match &layer.geometry {
-            super::LayerGeometry::Quads(baked) if layer.foil == super::FoilType::None => {
+            // Additive faces are drawn in runs of their own, which vertices alone don't keep.
+            super::LayerGeometry::Quads(baked)
+                if layer.foil == super::FoilType::None && !baked.additive() =>
+            {
                 Some(Self {
                     baked: Arc::as_ptr(baked) as usize,
                     tints: DrawnTints::of(&layer.tints),
@@ -538,6 +545,12 @@ fn draw_quads_with(
                 Cow::Owned(clip_triangle(tri, rect))
             };
             if fan.len() < 3 {
+                continue;
+            }
+            if q.additive {
+                let start = batch.vertices.len();
+                emit(batch, &fan, |_| color, None);
+                batch.blend_since(start, crate::hud::Blend::AlphaAdd);
                 continue;
             }
             if let Some(block_light) = pack_light
@@ -739,6 +752,7 @@ mod tests {
             light_emission: 0,
             cull_back: false,
             translucent: false,
+            additive: false,
             oit: false,
             entity_sprite: None,
         }
@@ -794,6 +808,29 @@ mod tests {
         assert_eq!(alpha(&translucent), 0);
         cutout.translucent = true;
         assert_eq!(alpha(&cutout), 0);
+    }
+
+    /// An additive face is a run of its own that adds to the slot; the face beside it isn't.
+    #[test]
+    fn additive_faces_are_added_to_the_slot() {
+        let plain = face(0.0, 8.0, |_| 0.0, u32::MAX);
+        let glow = ItemQuad {
+            additive: true,
+            normal: Vec3::NEG_Z,
+            ..face(0.0, 8.0, |_| 1.0, u32::MAX)
+        };
+        let mut batch = HudBatch::scratch([320, 240]);
+        let rect = [0.0, 0.0, 16.0, 16.0];
+        draw_quads(&[plain, glow], (Vec3::Z, Vec3::Z), &mut batch, rect, None);
+        let runs = batch.runs();
+        let added: Vec<_> = runs
+            .iter()
+            .filter(|(_, blend)| *blend == crate::hud::Blend::AlphaAdd)
+            .collect();
+        assert_eq!(added.len(), 1, "{runs:?}");
+        let at = added[0].0.start as usize;
+        assert_eq!(batch.vertices[at].color, u32::MAX, "no light shades it");
+        assert!(added[0].0.start >= 6, "over the plain face");
     }
 
     #[test]

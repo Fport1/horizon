@@ -73,6 +73,7 @@ impl Renderer {
             fluid_quads,
             world_text_quads,
             world_text_offset_quads,
+            additive_entity_quads,
             posed,
             world_quads,
             base_quads,
@@ -175,7 +176,12 @@ impl Renderer {
                 self.lightning.draw(pass, &frame.lightning);
                 pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
             }
-            quads(pass, &f.additive[s], additive_quads, world_quads);
+            quads(
+                pass,
+                &f.additive[s],
+                additive_entity_quads + additive_quads,
+                world_quads - additive_entity_quads,
+            );
         }
         if stage != oit::Stage::Transmittance
             && let Some(b) = frame

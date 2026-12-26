@@ -525,6 +525,9 @@ impl BlockEntityDrawContext for GameBlockEntityDrawContext<'_, '_> {
     fn unlit(&mut self, on: bool) {
         self.game.native_draw_unlit(&mut *self.surface, on)
     }
+    fn additive(&mut self, on: bool) {
+        self.game.native_draw_additive(&mut *self.surface, on)
+    }
     fn model_frame(&mut self) -> bool {
         self.game.native_draw_model_frame(&mut *self.surface)
     }

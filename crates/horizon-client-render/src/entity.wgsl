@@ -500,6 +500,12 @@ fn celestial_color(in: Out) -> vec4<f32> {
         return in.color * (1.0 - fog);
     }
     let color = textureSample(atlas, atlas_sampler, in.uv_glint.xy) * in.color * vec4(in.light_fog_y.xyz, in.light_alpha);
+    if overlay == 51u {
+        // A mod's added entity quad: fog fades what it adds, as it fades the dragon rays.
+        let fog = max(linear_fog(in.back_fog_x.w, globals.fog.x, globals.fog.y),
+                      linear_fog(in.light_fog_y.w, globals.fog.z, globals.fog.w));
+        return vec4(color.rgb, color.a * (1.0 - fog * globals.fog_color.a));
+    }
     if overlay == 45u {
         // An additive particle (mod `ParticleBlend::Additive` or Polytone `additive_translucent`):
         // the fog over its colour, as vanilla's particle.fsh, under the additive blend (no alpha

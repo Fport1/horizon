@@ -1,0 +1,3 @@
+ids = ["method:BlockEntityDrawContext::additive"]
+why = "Renderers could draw full bright (`unlit`) but only over the picture, so a glow or an energy blade had no way to add its light."
+migrate = "Additive; draws that never call it are unchanged."

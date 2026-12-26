@@ -266,7 +266,7 @@ fn bake_resolved(
 fn face_transparency(sprites: &Sprites, quad: &ModelQuad, layer: u32) -> (bool, bool) {
     // A model's `render_type` replaces the pass its sprite would pick.
     match quad.render_type {
-        Some(RenderType::Translucent | RenderType::Tripwire) => (true, false),
+        Some(RenderType::Translucent | RenderType::Tripwire | RenderType::Additive) => (true, false),
         Some(RenderType::Solid) => (false, true),
         Some(RenderType::Cutout | RenderType::CutoutMipped) => (false, false),
         None | Some(RenderType::Unsupported) => (

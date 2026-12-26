@@ -76,6 +76,8 @@ pub struct ItemQuad {
     /// The quad's sprite has translucent pixels (`MaterialInfo.itemRenderType`
     /// is a translucent sheet): drawn with the translucent entities.
     pub translucent: bool,
+    /// Added to what is behind it, unlit and without a glint (`horizon:additive`).
+    pub additive: bool,
     /// The quad's render type has an `OitPipelineSet` (`entityTranslucent`: a
     /// player head's skin): improved transparency draws it in its stages.
     pub oit: bool,
@@ -738,6 +740,7 @@ fn submit_quads(
             light_emission: q.light_emission,
             cull_back: true,
             translucent,
+            additive: q.render_type == Some(horizon_assets::bake::RenderType::Additive),
             oit: false,
             entity_sprite: None,
         });
@@ -792,12 +795,16 @@ impl FileSprites {
             .write()
             .is_ok_and(|mut cache| *cache.entry(sprite.to_owned()).or_insert(false))
     }
+    /// Whether a face of `runs` blends, so the item is posed on the CPU.
     fn any_translucent(
         &self,
         runs: &[crate::mobs::skin::ItemRun],
         baked: &BakedItemModel,
         sprites: &HashMap<String, Rect>,
     ) -> bool {
+        if baked.additive() {
+            return true;
+        }
         let drawn = |run: &crate::mobs::skin::ItemRun| {
             drawn_sprite(&baked.quads[run.quad].material.sprite, sprites)
         };
@@ -2062,8 +2069,30 @@ fn scaled(color: u32, brightness: f32) -> u32 {
     let c = |v: u8| (f32::from(v) * brightness) as u32;
     u32::from(a) << 24 | c(b) << 16 | c(g) << 8 | c(r)
 }
+impl WorldSink<'_> {
+    /// A quad that adds its texels to the picture: nothing lights or shades it.
+    fn additive(&mut self, q: &ItemQuad) {
+        let start = self.out.len();
+        for (pos, uv) in q.pos.iter().zip(q.uv) {
+            self.out.push(Vertex {
+                normal: if q.cull_back { CULL_BACK } else { [0; 4] },
+                pos: pos.to_array(),
+                uv,
+                layer: 0,
+                color: scaled(q.color, 1.0),
+                light: 0xF0F0,
+                glint_uv: [0.0; 2],
+            });
+        }
+        crate::gfx::mark_additive(&mut self.out[start..]);
+    }
+}
 impl ItemSink for WorldSink<'_> {
     fn quad(&mut self, q: ItemQuad) {
+        if q.additive {
+            self.additive(&q);
+            return;
+        }
         let color = cutout_vertex_color(shaded(q.color, q.normal, self.lights), q.translucent);
         // `LightCoordsUtil.lightCoordsWithEmission`: block light at least the emission.
         let emission = u32::from(q.light_emission) * 16;
@@ -2997,6 +3026,7 @@ mod tests {
             light_emission: 0,
             cull_back: false,
             translucent,
+            additive: false,
             oit: false,
             entity_sprite: None,
         };
@@ -3015,6 +3045,22 @@ mod tests {
         assert_eq!(out[0].layer & 0xFFFF, 0);
         assert_eq!(out[4].color, 0x00FF_FFFF);
         assert_eq!(out[4].layer & 0xFFFF, crate::gfx::TRANSLUCENT_ITEM_OVERLAY);
+        // An additive quad is as bright in the dark, whatever way it faces.
+        let mut sink = WorldSink {
+            out: &mut out,
+            light: 0,
+            lights: Some((Vec3::X, Vec3::X)),
+            glint: None,
+            tier: 0,
+            core: Default::default(),
+        };
+        sink.quad(ItemQuad {
+            additive: true,
+            color: 0xFF20_4060,
+            ..quad(false)
+        });
+        assert_eq!((out[8].color, out[8].light), (0xFF60_4020, 0xF0F0));
+        assert_eq!(out[8].layer & 0xFFFF, crate::gfx::ADDITIVE_ENTITY_OVERLAY);
     }
 
     /// Every vanilla item on the ground, held in either hand, framed and worn on the

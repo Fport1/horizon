@@ -360,14 +360,15 @@ mod world_text;
 use cull::occlusion_culling_requested;
 use entity_batch::EntityBatch;
 pub use entity_batch::{
-    ADDITIVE_PARTICLE_OVERLAY, ARMOR_GLINT_ONLY_OVERLAY, BANNER_PATTERN, CORE_ITEM_QUAD,
-    DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY, DYNAMIC_OPAQUE_OVERLAY, DYNAMIC_TRANSLUCENT_OVERLAY,
-    ENERGY_SWIRL_OVERLAY, FADED_GLINT_ITEM_OVERLAY, FLUID_OVERLAY, OIT_ENTITY, SHADOW_OVERLAY,
-    TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY, TERRAIN_MODEL_CUTOUT_OVERLAY, TERRAIN_MODEL_SOLID_OVERLAY,
-    TERRAIN_MODEL_TRANSLUCENT_OVERLAY, TEXT_POLYGON_OFFSET_OVERLAY, TRANSLUCENT_GLINT_ITEM_OVERLAY,
-    TRANSLUCENT_ITEM_OVERLAY, TRANSLUCENT_PARTICLE_OVERLAY, WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY,
-    WORLD_TEXT_POLYGON_OFFSET_OVERLAY, collect_dynamic_texture_runs, dynamic_texture_handle,
-    encode_dynamic_texture_handle, is_dynamic_overlay, is_native_terrain, mark_oit,
+    ADDITIVE_ENTITY_OVERLAY, ADDITIVE_PARTICLE_OVERLAY, ARMOR_GLINT_ONLY_OVERLAY, BANNER_PATTERN,
+    CORE_ITEM_QUAD, DISSOLVE_OVERLAY, DRAGON_RAYS_OVERLAY, DYNAMIC_OPAQUE_OVERLAY,
+    DYNAMIC_TRANSLUCENT_OVERLAY, ENERGY_SWIRL_OVERLAY, FADED_GLINT_ITEM_OVERLAY, FLUID_OVERLAY,
+    OIT_ENTITY, SHADOW_OVERLAY, TERRAIN_MODEL_CUTOUT_MIPPED_OVERLAY, TERRAIN_MODEL_CUTOUT_OVERLAY,
+    TERRAIN_MODEL_SOLID_OVERLAY, TERRAIN_MODEL_TRANSLUCENT_OVERLAY, TEXT_POLYGON_OFFSET_OVERLAY,
+    TRANSLUCENT_GLINT_ITEM_OVERLAY, TRANSLUCENT_ITEM_OVERLAY, TRANSLUCENT_PARTICLE_OVERLAY,
+    WATER_MASK_OVERLAY, WORLD_TEXT_OVERLAY, WORLD_TEXT_POLYGON_OFFSET_OVERLAY,
+    collect_dynamic_texture_runs, dynamic_texture_handle, encode_dynamic_texture_handle,
+    is_dynamic_overlay, is_native_terrain, mark_additive, mark_oit,
 };
 use external::{shadow_box, shadow_runs, sort_shadow_sections};
 pub use frustum::{Cull, Frusta, JoinedFrusta, ShadowCull};
@@ -2309,6 +2310,10 @@ pub struct Renderer {
     /// frame's.
     overlay_crosshair: Option<wgpu::RenderPipeline>,
     overlay_hand: Option<wgpu::RenderPipeline>,
+    /// `additive_pipeline` in `overlay_format`, where it isn't the frame's: the hand's added quads.
+    overlay_additive: Option<wgpu::RenderPipeline>,
+    /// The frame's hand quads that are added to it (`collect_hand_additive_runs`).
+    hand_additive: Vec<std::ops::Range<u32>>,
     debug_line_buffer: wgpu::Buffer,
     debug_line_capacity: u64,
     /// The terrain resources with the debug crosshair's projection
@@ -4990,6 +4995,10 @@ impl Renderer {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
+        let src_alpha_one = wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::SrcAlpha,
+            ..one_one
+        };
         let static_entities = |blend, fragment| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("Static block entities"),
@@ -5268,6 +5277,31 @@ impl Renderer {
                 clouds: false,
                 vertex: "vs_entity",
                 fragment: "fs_entity",
+                write_mask: wgpu::ColorWrites::ALL,
+            })
+        });
+        let overlay_additive = (overlay_format != frame_format || linear_light).then(|| {
+            entity_pipeline_factory(
+                &kept,
+                &entity_layout,
+                &cloud_layout,
+                &entity_shader,
+                &entity_vertex,
+                overlay_format,
+                false,
+            )(EntityPipelineOptions {
+                label: "First-person hand, added",
+                cull_mode: None,
+                depth_write: false,
+                compare: wgpu::CompareFunction::GreaterEqual,
+                bias: entity_bias,
+                blend: wgpu::BlendState {
+                    color: src_alpha_one,
+                    alpha: src_alpha_one,
+                },
+                clouds: false,
+                vertex: "vs_entity",
+                fragment: "fs_celestial",
                 write_mask: wgpu::ColorWrites::ALL,
             })
         });
@@ -6061,6 +6095,8 @@ impl Renderer {
             debug_crosshair,
             overlay_crosshair,
             overlay_hand,
+            overlay_additive,
+            hand_additive: Vec::new(),
             debug_line_buffer,
             debug_line_capacity: 4096,
             crosshair_group,
@@ -6358,13 +6394,37 @@ impl Renderer {
         pass.set_pipeline(&self.entity_pipeline);
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
-        self.draw_hand_runs(pass, quads, (first * 4) as i32);
+        self.draw_hand_runs(pass, quads, (first * 4) as i32, &self.additive_pipeline);
     }
 
-    fn draw_hand_runs(&self, pass: &mut wgpu::RenderPass<'_>, quads: u32, first_vertex: i32) {
+    /// The hand's quads with the pipeline that is set, then the ones added to the frame with
+    /// `additive`, which stays set.
+    fn draw_hand_runs(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        quads: u32,
+        first_vertex: i32,
+        additive: &wgpu::RenderPipeline,
+    ) {
+        self.draw_hand_base(pass, quads, first_vertex);
+        if self.hand_additive.is_empty() {
+            return;
+        }
+        pass.set_pipeline(additive);
+        pass.set_bind_group(0, &self.hand_group, &[]);
+        for run in &self.hand_additive {
+            let count = run.end - run.start;
+            pass.draw_indexed(0..count * 6, first_vertex + (run.start * 4) as i32, 0..1);
+        }
+    }
+
+    fn draw_hand_base(&self, pass: &mut wgpu::RenderPass<'_>, quads: u32, first_vertex: i32) {
         if self.entity_dynamic.hand_runs.is_empty() {
             pass.set_bind_group(0, &self.hand_group, &[]);
-            pass.draw_indexed(0..quads * 6, first_vertex, 0..1);
+            for run in entity_batch::without_runs(0..quads, &self.hand_additive) {
+                let count = run.end - run.start;
+                pass.draw_indexed(0..count * 6, first_vertex + (run.start * 4) as i32, 0..1);
+            }
             return;
         }
         for (handle, range) in &self.entity_dynamic.hand_runs {
@@ -6372,8 +6432,10 @@ impl Renderer {
                 .and_then(|h| self.entity_dynamic.hand_group(h))
                 .unwrap_or(&self.hand_group);
             pass.set_bind_group(0, group, &[]);
-            let count = range.end - range.start;
-            pass.draw_indexed(0..count * 6, first_vertex + (range.start * 4) as i32, 0..1);
+            for run in entity_batch::without_runs(range.clone(), &self.hand_additive) {
+                let count = run.end - run.start;
+                pass.draw_indexed(0..count * 6, first_vertex + (run.start * 4) as i32, 0..1);
+            }
         }
     }
     /// The shared atlas's LabPBR maps (`HudAtlas::material_maps`), uploaded for the shader packs
@@ -10495,6 +10557,7 @@ impl Renderer {
             native_translucent_quads,
             dynamic_opaque_quads,
             dynamic_translucent_quads,
+            additive_entity_quads,
         ] = self.entity_batch.update_with_particles(
             entities,
             frame.additive,
@@ -10561,7 +10624,8 @@ impl Renderer {
             + native_cutout_mipped_quads
             + native_translucent_quads
             + dynamic_opaque_quads
-            + dynamic_translucent_quads;
+            + dynamic_translucent_quads
+            + additive_entity_quads;
         laps.lap("r_draw_lists");
         // Where the tail of materials the classic and the improved passes
         // both draw ends: the shadows, particles and items count back from it.
@@ -10575,7 +10639,8 @@ impl Renderer {
             - native_cutout_mipped_quads
             - native_translucent_quads
             - dynamic_opaque_quads
-            - dynamic_translucent_quads;
+            - dynamic_translucent_quads
+            - additive_entity_quads;
         let counts = QuadCounts {
             entity_quads,
             text_quads,
@@ -10596,6 +10661,7 @@ impl Renderer {
             native_translucent_quads,
             dynamic_opaque_quads,
             dynamic_translucent_quads,
+            additive_entity_quads,
             posed,
             world_quads,
             base_quads,
@@ -10673,6 +10739,7 @@ impl Renderer {
             );
         }
         let hand_quads = (frame.hand.len() / 4) as u32;
+        entity_batch::collect_hand_additive_runs(frame.hand, &mut self.hand_additive);
         let additive_quads = (frame.additive.len() / 4) as u32 - self.entity_batch.moved_additive;
         let see_through_quads = (frame.see_through.len() / 4) as u32;
         let see_through_after_pack = see_through_quads > 0 && pack_redraws_world;
@@ -11152,8 +11219,11 @@ impl Renderer {
             &mut encoder,
             &self.entity_batch.combined,
             [
-                (world_quads - dynamic_opaque_quads - dynamic_translucent_quads - posed / 4)
-                    as usize,
+                (world_quads
+                    - dynamic_opaque_quads
+                    - dynamic_translucent_quads
+                    - additive_entity_quads
+                    - posed / 4) as usize,
                 dynamic_opaque_quads as usize,
                 dynamic_translucent_quads as usize,
             ],
@@ -12918,6 +12988,16 @@ impl Renderer {
                 dragon_rays_pipeline: &self.dragon_rays_pipeline,
                 world_group: &self.group,
             };
+            // The mods' added quads end the world's materials (`ADDITIVE_ENTITY_OVERLAY`).
+            if additive_entity_quads > 0 && !oit_on {
+                pass.stage(self.own_timing.as_mut(), "additive entities");
+                pass.set_pipeline(&self.additive_pipeline);
+                pass.set_bind_group(0, &self.entity_group, &[]);
+                pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
+                let first = world_quads - additive_entity_quads;
+                pass.draw_indexed(0..additive_entity_quads * 6, (first * 4) as i32, 0..1);
+                pass.set_bind_group(0, &self.group, &[]);
+            }
             let has_additive = |p| {
                 additive_quads > 0 && !oit_on && entity_batch::has_additive_runs(frame.additive, p)
             };
@@ -13435,6 +13515,7 @@ impl Renderer {
                     &mut pass,
                     hand_quads,
                     ((world_quads + additive_quads) * 4) as i32,
+                    &self.additive_pipeline,
                 );
                 scene_hand_drawn = true;
             } else {
@@ -14667,7 +14748,12 @@ impl Renderer {
             external::set_entity_pipeline(&mut pass, stage, own, false, self.entity_quads.group());
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.set_vertex_buffer(0, self.entity_buffer.slice(..));
-            self.draw_hand_runs(&mut pass, overlay.hand_quads, overlay.first_hand_vertex);
+            self.draw_hand_runs(
+                &mut pass,
+                overlay.hand_quads,
+                overlay.first_hand_vertex,
+                (self.overlay_additive.as_ref()).unwrap_or(&self.additive_pipeline),
+            );
         }
         // A native mod's turn after the hand, on the real frame only.
         if overlay.real && world && native_render::hand_drawn_hooked() {

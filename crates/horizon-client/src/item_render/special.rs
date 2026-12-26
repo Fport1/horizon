@@ -153,6 +153,7 @@ fn draw(
             light_emission: 0,
             cull_back: false,
             translucent: false,
+            additive: false,
             oit: false,
             entity_sprite: Some([sprite.u0, sprite.v0]),
         });

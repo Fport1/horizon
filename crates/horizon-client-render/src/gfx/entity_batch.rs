@@ -20,8 +20,9 @@ use super::rt::scene::GEOMETRIES;
 /// Sorted still-fluid geometry follows, then the two native world-canvas text materials,
 /// NORMAL and POLYGON_OFFSET, the four native terrain model materials, and finally the two
 /// dynamic-texture entity quad materials (opaque/cutout in submission order, translucent sorted
-/// far to near). Material storage order is independent of their draw stages.
-const MATERIALS: usize = 19;
+/// far to near). The additive entity quads (51) are last, right before the frame's own additive
+/// list, whose pipeline draws them. Material storage order is independent of their draw stages.
+const MATERIALS: usize = 20;
 /// The materials particle quads take: the ordinary entities' (the opaque particle layer) and the
 /// translucent particle layer's.
 pub(super) const ORDINARY: usize = 0;
@@ -47,6 +48,11 @@ pub const DYNAMIC_OPAQUE_OVERLAY: u32 = 49;
 /// Alpha-blended entity/block-entity quad sampling a standalone dynamic GPU texture (sorted
 /// far-to-near), whose non-zero handle is bit-packed in `Vertex::glint_uv[0]`.
 pub const DYNAMIC_TRANSLUCENT_OVERLAY: u32 = 50;
+/// Atlas-sampling entity, block-entity or hand quad a mod adds to the frame
+/// (`BlockEntityDrawContext::additive`): source alpha, one, no depth writes, faded by fog.
+pub const ADDITIVE_ENTITY_OVERLAY: u32 = 51;
+/// The [`material`] of [`ADDITIVE_ENTITY_OVERLAY`].
+const ADDITIVE_ENTITIES: usize = 19;
 
 /// Whether `layer` names a standalone dynamic-texture quad material.
 #[inline]
@@ -364,6 +370,16 @@ pub fn mark_oit(quads: &mut [Vertex]) {
         }
     }
 }
+/// Turns entity and item quads into ones added to the frame ([`ADDITIVE_ENTITY_OVERLAY`]), without
+/// their glint. Text, terrain models, fluids and dynamic textures keep their own material.
+pub fn mark_additive(vertices: &mut [Vertex]) {
+    for vertex in vertices {
+        if matches!(material(vertex.layer, false), 0 | 8) {
+            vertex.layer = vertex.layer & !(0xffff | OIT_ENTITY) | ADDITIVE_ENTITY_OVERLAY;
+            vertex.glint_uv = [0.0; 2];
+        }
+    }
+}
 /// The overlay of depth-only quads that hide water (`RenderTypes.waterMask`).
 pub const WATER_MASK_OVERLAY: u32 = 13;
 /// The overlay of energy swirl quads (`RenderTypes.energySwirl`: the charged creeper's and the
@@ -435,8 +451,8 @@ pub(super) fn ordinary_vertices_at_cuts(
     walked
 }
 
-const OVERLAY_MATERIAL: [u8; 51] = {
-    let mut table = [0u8; 51];
+const OVERLAY_MATERIAL: [u8; 52] = {
+    let mut table = [0u8; 52];
     table[11] = 2;
     table[12] = 3;
     table[WATER_MASK_OVERLAY as usize] = 4;
@@ -457,6 +473,7 @@ const OVERLAY_MATERIAL: [u8; 51] = {
     table[TERRAIN_MODEL_TRANSLUCENT_OVERLAY as usize] = 16;
     table[DYNAMIC_OPAQUE_OVERLAY as usize] = 17;
     table[DYNAMIC_TRANSLUCENT_OVERLAY as usize] = 18;
+    table[ADDITIVE_ENTITY_OVERLAY as usize] = ADDITIVE_ENTITIES as u8;
     table
 };
 const _: () = assert!(
@@ -490,7 +507,10 @@ pub(in crate::gfx) fn material(layer: u32, oit: bool) -> usize {
         && layer & OIT_ENTITY != 0
         && !matches!(
             layer & 0xffff,
-            WORLD_TEXT_OVERLAY | WORLD_TEXT_POLYGON_OFFSET_OVERLAY | TEXT_POLYGON_OFFSET_OVERLAY
+            WORLD_TEXT_OVERLAY
+                | WORLD_TEXT_POLYGON_OFFSET_OVERLAY
+                | TEXT_POLYGON_OFFSET_OVERLAY
+                | ADDITIVE_ENTITY_OVERLAY
         )
         && !is_native_terrain(layer)
         && !is_dynamic_overlay(layer)
@@ -762,6 +782,11 @@ impl EntityBatch {
                     }
                 }
             }
+            // Added light is the same in any order.
+            for &(first, len) in &self.runs[ADDITIVE_ENTITIES] {
+                self.combined
+                    .extend_from_slice(&entities[first * 4..(first + len) * 4]);
+            }
         }
         if self.moved_additive == 0 {
             self.combined.extend_from_slice(additive);
@@ -942,6 +967,37 @@ pub(super) fn additive_runs(
             first += run.len() as u32;
             let is_particle = ov == ADDITIVE_PARTICLE_OVERLAY;
             (is_particle == particles_only).then_some((start..first, ov == DRAGON_RAYS_OVERLAY))
+        })
+}
+
+/// The quads of `hand` that are added to the frame ([`ADDITIVE_ENTITY_OVERLAY`]), as runs.
+pub(super) fn collect_hand_additive_runs(hand: &[Vertex], out: &mut Vec<std::ops::Range<u32>>) {
+    out.clear();
+    for (at, quad) in (0u32..).zip(hand.as_chunks::<4>().0) {
+        if quad[0].layer & 0xffff != ADDITIVE_ENTITY_OVERLAY {
+            continue;
+        }
+        match out.last_mut() {
+            Some(run) if run.end == at => run.end = at + 1,
+            _ => out.push(at..at + 1),
+        }
+    }
+}
+
+/// `range` without `holes` (rising and apart).
+pub(super) fn without_runs(
+    range: std::ops::Range<u32>,
+    holes: &[std::ops::Range<u32>],
+) -> impl Iterator<Item = std::ops::Range<u32>> {
+    let mut from = range.start;
+    holes
+        .iter()
+        .cloned()
+        .chain([range.end..range.end])
+        .filter_map(move |hole| {
+            let piece = from..hole.start.min(range.end);
+            from = from.max(hole.end);
+            (piece.start < piece.end).then_some(piece)
         })
 }
 

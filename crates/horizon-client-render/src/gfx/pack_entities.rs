@@ -766,6 +766,7 @@ fn plain(run: &[Vertex]) -> bool {
                 | 34
                 | super::entity_batch::DYNAMIC_OPAQUE_OVERLAY
                 | super::entity_batch::DYNAMIC_TRANSLUCENT_OVERLAY
+                | super::entity_batch::ADDITIVE_ENTITY_OVERLAY
         )
     })
 }
