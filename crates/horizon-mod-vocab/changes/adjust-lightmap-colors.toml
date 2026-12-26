@@ -1,0 +1,3 @@
+ids = ["hook:adjust_lightmap_colors", "type:AdjustLightmapColorsEvent"]
+why = "No hook reached the lightmap: a mod could tint the sky, the fog and the clouds, but could not darken the world below the player's Brightness option or leave only the light of torches."
+migrate = "Additive."

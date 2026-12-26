@@ -262,6 +262,18 @@ fn should_defer_sky_rejects_each_exclusion() {
     }
 }
 #[test]
+fn a_mods_lightmap_is_256_finite_colours() {
+    let mut colors = vec![[0.0, 0.5, 7.0]; 256];
+    colors[255] = [1.0; 3];
+    let pixels = super::mod_lightmap_pixels(&colors).unwrap();
+    assert_eq!(pixels[..4], [0, 128, 255, 255]);
+    assert_eq!(pixels[1020..], [255; 4]);
+    assert!(super::mod_lightmap_pixels(&colors[1..]).is_none());
+    colors[9][1] = f32::NAN;
+    assert!(super::mod_lightmap_pixels(&colors).is_none());
+}
+
+#[test]
 fn lightmap_key_tracks_every_input_and_normalizes_fullbright() {
     let mut sky = super::Sky::default();
     let base = super::LightmapKey::new(&sky, 0.1, 0.5, 0.2, 0.05, 0.3, false);
