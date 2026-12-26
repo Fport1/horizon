@@ -10243,6 +10243,8 @@ impl Game<'_> {
                 self.lit_posed_entity(entity_start..out.len(), posed_start);
                 return;
             };
+            // Where a mod's `render_living_pose` moved its body, until the next entity.
+            let _pose = self.mod_render_pose(mob, false, alpha as f32);
             // What it wears and holds as a mod's `render_worn_equipment` lets it be drawn, until
             // the next entity: its armour and body layers, wings, held and head items read it.
             let _equipment = self.mod_render_equipment(mob, false, alpha as f32);

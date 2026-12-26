@@ -1,0 +1,3 @@
+ids = ["hook:render_living_pose", "type:RenderLivingPoseEvent"]
+why = "A mod could hide or tint a living entity's model but not move or turn it whole, as Java mods do by pushing the pose stack in `RenderLivingEvent.Pre` or mixing into `setupRotations`: a freezing body's shiver, one lying down, a spin."
+migrate = "Additive."

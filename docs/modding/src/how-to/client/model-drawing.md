@@ -290,7 +290,8 @@ Each mob and player in view gets the render hook pair once a frame, NeoForge's
 2. `render_living_pre(entity, draw, hidden, canceled)`, before the entity's model;
 3. `render_worn_equipment(entity, equipment)` and `render_living_tint(entity, tint)`, when neither
    pre hook canceled ([below](#a-living-entitys-armour-and-held-items),
-   [tint](#tinting-a-mobs-or-players-own-model));
+   [tint](#tinting-a-mobs-or-players-own-model)), and `render_living_pose(entity, offset, rotation)`
+   ([below](#moving-a-mobs-or-players-whole-body));
 4. the model and its vanilla layers, or in their place the renderer a mod registered for its type
    ([entity renderers](entity-renderers.md)), then the layers mods added to its type
    ([entity layers](entity-layers.md));
@@ -436,6 +437,24 @@ Only the entity's own model takes the tint, with its emissive overlay and the pa
 textures itself. Its armour, held items and other layers, and the mods' layers, keep their colours:
 colour what it wears and holds with `render_worn_equipment` ([below](#a-living-entitys-armour-and-held-items)).
 A type drawn by a mod's registered renderer draws its own colours. With no listener nothing is asked.
+
+## Moving a mob's or player's whole body
+
+`render_living_pose(entity, offset, rotation)` moves and turns everything a living entity draws,
+as Java mods do by pushing the pose stack in `RenderLivingEvent.Pre`. It is asked when the tint is.
+`event.offset` is in blocks and `event.rotation` is a quaternion (x, y, z, w) about its feet, both
+along the world's axes:
+
+```rust,ignore
+fn render_living_pose(&self, _: &dyn ClientHost, event: &mut RenderLivingPoseEvent<'_>) {
+    if self.freezing(event.entity.id) {
+        event.offset[0] = (event.entity.age * 3.0).sin() * 0.03; // a shiver
+    }
+}
+```
+
+Its armour, held items, layers, a registered renderer's model and the post hooks' draws move with it.
+Its hitbox, shadow, name tag, flames, leash and the box it is culled by stay where the entity is.
 
 ## A player's skin for your own model
 

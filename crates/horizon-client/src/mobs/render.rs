@@ -205,6 +205,41 @@ impl Drop for ModelTintScope {
     }
 }
 
+thread_local! {
+    /// Where a mod's `render_living_pose` moved the body of the entity being drawn on this thread
+    /// ([`BodyPoseScope`]), from its feet along the world's axes; `None` outside one.
+    static BODY_POSE: std::cell::Cell<Option<glam::Mat4>> = const { std::cell::Cell::new(None) };
+}
+
+/// Draws the entity's whole body, with its layers, moved by a mod until it is dropped.
+#[must_use]
+pub struct BodyPoseScope(Option<glam::Mat4>);
+impl BodyPoseScope {
+    /// Turns the entity about its feet by the quaternion `rotation` and moves it by `offset`
+    /// blocks, both along the world's axes. `None` when that leaves it where it is, or a value
+    /// is no pose at all (not finite, a zero quaternion).
+    pub fn enter(offset: [f32; 3], rotation: [f32; 4]) -> Option<Self> {
+        let offset = glam::Vec3::from(offset);
+        let rotation = glam::Vec4::from(rotation).try_normalize()?;
+        if !offset.is_finite() || (offset == glam::Vec3::ZERO && rotation == glam::Vec4::W) {
+            return None;
+        }
+        let pose =
+            glam::Mat4::from_rotation_translation(glam::Quat::from_vec4(rotation), offset);
+        Some(Self(BODY_POSE.replace(Some(pose))))
+    }
+}
+impl Drop for BodyPoseScope {
+    fn drop(&mut self) {
+        BODY_POSE.set(self.0);
+    }
+}
+/// A pose at the feet of the entity being drawn, moved as a mod's [`BodyPoseScope`] has it.
+pub fn body_origin(feet: glam::Vec3) -> glam::Mat4 {
+    let origin = glam::Mat4::from_translation(feet);
+    BODY_POSE.get().map_or(origin, |pose| origin * pose)
+}
+
 /// `ARGB.multiply` of two colours packed alike: each channel `a * b / 255`.
 fn multiply_color(a: u32, b: u32) -> u32 {
     (0..4).fold(0, |out, i| {
@@ -1568,7 +1603,7 @@ pub fn base_transform(m: &Mob, alpha: f32, camera: glam::DVec3) -> glam::Mat4 {
     ) - camera
         + enderman_render_offset(m, alpha)
         + super::shulker::render_offset(m, alpha);
-    base_transform_at(m, alpha, glam::Mat4::from_translation(p.as_vec3()))
+    base_transform_at(m, alpha, body_origin(p.as_vec3()))
 }
 /// `EndermanRenderer.getRenderOffset`: a creepy (angry) enderman is moved by
 /// a gaussian 0.02 blocks sideways in x and z every frame. Vanilla draws from
