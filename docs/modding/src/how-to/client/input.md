@@ -103,3 +103,26 @@ mod can return `None` on external servers to keep stock movement, or remap which
 flags the stick selects there. External movement still uses full-speed digital directions and the
 ordinary input packets; a stick override cannot enable analog movement or skip square shaping on
 an external server.
+
+## Holding the player still during a scene
+
+A native or WebAssembly client mod takes the controls away with three hooks, which hear the keyboard,
+the mouse, touch and controllers alike. No controller hook is needed for it:
+
+```rust,ignore
+fn player_turn(&self, _: &dyn ClientHost, _: &mut PlayerTurnEvent) -> Flow {
+    if in_scene() { Flow::Cancel } else { Flow::Continue }
+}
+fn movement_input(&self, _: &dyn ClientHost, event: &mut MovementInputEvent) {
+    if in_scene() {
+        // No key and no stick: the vector is made again from the released keys.
+        (event.forward, event.strafe) = (0.0, 0.0);
+        (event.forward_key, event.backward_key) = (false, false);
+        (event.left_key, event.right_key) = (false, false);
+        (event.jump, event.sneak, event.sprint) = (false, false, false);
+    }
+}
+```
+
+`client_click_input` answers `Some` with no clicks and no held buttons to stop attack and use, and
+`camera_pose` draws the picture from wherever the scene needs it.
