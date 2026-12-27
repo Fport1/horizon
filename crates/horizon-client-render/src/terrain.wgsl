@@ -263,7 +263,8 @@ struct TerrainOut {
     at: vec3<f32>,
     // Along the face's normal, for the cone lights: a fragment's, zero without one.
     across: vec3<f32>,
-    // The colour before its light, for the cone lights: the provoking vertex's, set only with one.
+    // The colour before its light, for the cone lights. Its hue is the provoking vertex's and its
+    // brightness (the corner shading) interpolated: flat, a face's two triangles would differ.
     tint: vec3<f32>,
     emissive_layer: u32,
 }
@@ -280,8 +281,8 @@ struct TerrainWire {
     @location(1) b: vec4<f32>,
     // `uv`, `spherical` and `cylindrical`.
     @location(2) c: vec4<f32>,
-    // `at`.
-    @location(3) d: vec3<f32>,
+    // `at` and the brightness of `tint`.
+    @location(3) d: vec4<f32>,
     // `layer`, `emission` (the low byte, `tint` over it), `fade` and `emissive_layer`.
     @location(4) @interpolate(flat) e: vec4<u32>,
 }
@@ -289,20 +290,22 @@ struct TerrainWire {
 // forbidden on function-local variables in SPIR-V 1.5+ (gfx-rs/wgpu#7696).
 fn to_wire(o: TerrainOut) -> TerrainWire {
     var marks = o.emission;
+    var shade = 0.0;
     if globals.colored_count.w > 0u {
-        marks |= pack4x8unorm(vec4(0.0, o.tint));
+        shade = max(o.tint.r, max(o.tint.g, o.tint.b));
+        marks |= pack4x8unorm(vec4(0.0, o.tint / max(shade, 0.001)));
     }
     return TerrainWire(o.clip, o.color, vec4(o.local, o.visibility),
-        vec4(o.uv, o.spherical, o.cylindrical), o.at,
+        vec4(o.uv, o.spherical, o.cylindrical), vec4(o.at, shade),
         vec4(o.layer, marks, o.fade, o.emissive_layer));
 }
 fn from_wire(w: TerrainWire) -> TerrainOut {
     var across = vec3(0.0);
     if globals.colored_count.w > 0u {
-        across = cross(dpdx(w.d), dpdy(w.d));
+        across = cross(dpdx(w.d.xyz), dpdy(w.d.xyz));
     }
     return TerrainOut(w.clip, w.c.xy, w.e.x, w.a, w.c.z, w.c.w, w.e.y & 0xffu, w.e.z,
-        w.b.xyz, w.b.w, w.d, across, unpack4x8unorm(w.e.y).yzw, w.e.w);
+        w.b.xyz, w.b.w, w.d.xyz, across, unpack4x8unorm(w.e.y).yzw * w.d.w, w.e.w);
 }
 // Whether a fading tile or section leaves this pixel out (gfx/lod.rs's
 // `fade_code`, `fade_out_code`). It fades in, or out, chunk by chunk: each
