@@ -61,6 +61,8 @@
 //! }
 //! ```
 use crate::{Host, LegacyRandom, LivingRef, MobRef, MoveToPathError, PathNode};
+use crate::wire::{Reader, Wire, WireError, Writer};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The MOVE, LOOK, JUMP and TARGET bits a [`Goal`] claims, as vanilla's
 /// `Goal.Flag` set does: at most one goal holding each flag runs at a time, and
@@ -154,12 +156,32 @@ impl<'a> GoalRegistrar<'a> {
     }
     /// `GoalSelector.addGoal(priority, goal)` on the mob's goal selector.
     pub fn add_goal<P: Goal>(&mut self, priority: i32, goal: P) {
+        #[cfg(not(target_arch = "wasm32"))]
         self.inner.add_goal(priority, Box::new(goal));
+        #[cfg(target_arch = "wasm32")]
+        self.share(false, priority, goal);
     }
     /// `GoalSelector.addGoal` on the mob's target selector: the
     /// nearest-hurt-target kinds, as vanilla's second selector holds them.
     pub fn add_target_goal<P: Goal>(&mut self, priority: i32, goal: P) {
+        #[cfg(not(target_arch = "wasm32"))]
         self.inner.add_target_goal(priority, Box::new(goal));
+        #[cfg(target_arch = "wasm32")]
+        self.share(true, priority, goal);
+    }
+    /// Hand the game a goal that stays in this module: what never changes about it, and the
+    /// object its steps are asked of.
+    #[cfg(target_arch = "wasm32")]
+    fn share<P: Goal>(&mut self, target: bool, priority: i32, goal: P) {
+        let traits = GoalTraits {
+            flags: goal.flags(),
+            every_tick: goal.requires_update_every_tick(),
+            interruptable: goal.is_interruptable(),
+        };
+        let name = goal.name();
+        let goal = Arc::new(Mutex::new(Box::new(goal) as Box<dyn Goal>));
+        self.inner
+            .add_shared_goal(target, priority, traits, name, goal);
     }
     /// The mob being built, as far as construction goes: its entity type, the
     /// datum vanilla's per-species `registerGoals` branches on.
@@ -192,10 +214,25 @@ impl<'a> RegistrarMob<'a> {
 // hidden: a game-side helper, not part of the mod surface
 #[doc(hidden)]
 pub trait GoalRegistrarBackend {
-    /// `GoalRegistrar::add_goal`, the built goal boxed.
+    /// `GoalRegistrar::add_goal`.
+    ///
+    /// Not on wasm: a module's goal stays in it and crosses through `add_shared_goal`.
+    #[cfg(not(target_arch = "wasm32"))]
     fn add_goal(&mut self, priority: i32, goal: Box<dyn Goal>);
-    /// `GoalRegistrar::add_target_goal`, the built goal boxed.
+    /// `GoalRegistrar::add_target_goal`.
+    ///
+    /// Not on wasm: a module's goal stays in it and crosses through `add_shared_goal`.
+    #[cfg(not(target_arch = "wasm32"))]
     fn add_target_goal(&mut self, priority: i32, goal: Box<dyn Goal>);
+    /// A goal a wasm module keeps, for the target selector where `target`.
+    fn add_shared_goal(
+        &mut self,
+        target: bool,
+        priority: i32,
+        traits: GoalTraits,
+        name: &'static str,
+        goal: Arc<dyn SharedGoal>,
+    );
     /// The entity type id of the mob being built.
     fn mob_id(&self) -> &str;
 }
@@ -213,12 +250,37 @@ pub trait GoalRegistrarBackend {
 // exhaustive: its fields are private, so mods cannot build or destructure it
 pub struct GoalContext<'a> {
     inner: &'a mut dyn GoalCxBackend,
+    /// A module's copy of the mob's random, from its first draw until `settle` hands it back.
+    #[cfg(target_arch = "wasm32")]
+    random: Option<LegacyRandom>,
+}
+#[cfg(target_arch = "wasm32")]
+impl Drop for GoalContext<'_> {
+    fn drop(&mut self) {
+        self.settle();
+    }
 }
 impl<'a> GoalContext<'a> {
     // hidden: a game-side helper, not part of the mod surface
     #[doc(hidden)]
     pub fn new(inner: &'a mut dyn GoalCxBackend) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            #[cfg(target_arch = "wasm32")]
+            random: None,
+        }
+    }
+    /// The game's side of a write. What a module drew goes back first, as the write may draw too.
+    fn write(&mut self) -> &mut (dyn GoalCxBackend + 'a) {
+        #[cfg(target_arch = "wasm32")]
+        self.settle();
+        &mut *self.inner
+    }
+    #[cfg(target_arch = "wasm32")]
+    fn settle(&mut self) {
+        if let Some(random) = self.random.take() {
+            self.inner.set_random_state(random);
+        }
     }
     /// The mob this goal runs on, a fresh handle each call: valid until the
     /// world reopens, as every handle is.
@@ -233,14 +295,19 @@ impl<'a> GoalContext<'a> {
     /// The mob's own random (`mob.getRandom()`): the stream vanilla's goals
     /// draw from, so a mod's draws keep the mob's stream in shape.
     pub fn random(&mut self) -> &mut LegacyRandom {
-        self.inner.random()
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.inner.random();
+        #[cfg(target_arch = "wasm32")]
+        return self
+            .random
+            .get_or_insert_with(|| self.inner.random_state());
     }
     /// `getNavigation().moveTo(x, y, z, speed)`: start a path to `at`. False
     /// when the numbers are not ones the pathfinder takes or no path starts.
     /// As in vanilla, a goal of the mob's own that creates a path replaces
     /// this one next tick.
     pub fn move_to(&mut self, at: [f64; 3], speed: f64) -> bool {
-        self.inner.move_to(at, speed)
+        self.write().move_to(at, speed)
     }
     /// `getNavigation().moveTo(path, speed)`: follow a path the mod computed,
     /// as [`MobRef::move_to_path`](crate::MobRef::move_to_path) does on the
@@ -258,22 +325,29 @@ impl<'a> GoalContext<'a> {
     /// goal runs on is always there, so the refusals are `NotFinite` and
     /// `Empty`, the same [`MoveToPathError`] the handle answers.
     pub fn move_to_path(&mut self, path: Vec<PathNode>, speed: f64) -> Result<(), MoveToPathError> {
-        self.inner.move_to_path(path, speed)
+        self.write().move_to_path(path, speed)
+    }
+    /// `getMoveControl().setWantedPosition(x, y, z, speed)`: go straight there, with no path. It
+    /// is how a flying or swimming mob is steered; a walking one stops at the first wall. Asked
+    /// again every tick, since the control forgets the wish once it is reached. False, and
+    /// nothing changes, for a number that is not finite.
+    pub fn set_wanted_position(&mut self, at: [f64; 3], speed: f64) -> bool {
+        self.write().set_wanted_position(at, speed)
     }
     /// `getNavigation().stop()`.
     pub fn stop_navigation(&mut self) {
-        self.inner.stop_navigation()
+        self.write().stop_navigation()
     }
     /// `getLookControl().setLookAt(x, y, z)`.
     pub fn look_at(&mut self, at: [f64; 3]) {
-        self.inner.look_at(at)
+        self.write().look_at(at)
     }
     /// `setTarget`; `None` clears it. The target resolves through the tick's
     /// view: a mob, or the player the tick sees. False when the target cannot
     /// be stored — the mob's brain owns its target, as the write handle's own
     /// rules refuse — and then the mob's target is unchanged.
     pub fn set_target(&mut self, target: Option<LivingRef>) -> bool {
-        self.inner.set_target(target)
+        self.write().set_target(target)
     }
     /// `Mob.doHurtTarget`: the mob's own melee blow against `target`, a mob or the player the
     /// tick sees, as `MeleeAttackGoal` deals it: the held weapon's damage and enchantments, the
@@ -282,11 +356,11 @@ impl<'a> GoalContext<'a> {
     /// reach. True means the blow was dealt, not that it landed. False for the mob itself, a
     /// target the mob may not attack (`set_target`'s rule), a stale handle and the dragon.
     pub fn attack(&mut self, target: LivingRef) -> bool {
-        self.inner.attack(target)
+        self.write().attack(target)
     }
     /// `getJumpControl().jump()`.
     pub fn jump(&mut self) {
-        self.inner.jump()
+        self.write().jump()
     }
     /// `Entity.getDeltaMovement`: the mob's current velocity in blocks per
     /// tick, including any write this goal made earlier in the same call.
@@ -299,13 +373,13 @@ impl<'a> GoalContext<'a> {
     /// immediate client sync (`needs_sync` is unchanged), matching vanilla's
     /// `setDeltaMovement`.
     pub fn set_delta_movement(&mut self, velocity: [f64; 3]) -> bool {
-        self.inner.set_delta_movement(velocity)
+        self.write().set_delta_movement(velocity)
     }
     /// `Entity.addDeltaMovement`: add `delta` to the mob's velocity in blocks
     /// per tick. Returns `false` and leaves the velocity unchanged when any
     /// component of `delta` is non-finite or the resulting sum is non-finite.
     pub fn add_delta_movement(&mut self, delta: [f64; 3]) -> bool {
-        self.inner.add_delta_movement(delta)
+        self.write().add_delta_movement(delta)
     }
 }
 
@@ -317,11 +391,20 @@ pub trait GoalCxBackend {
     /// `GoalContext::mob`.
     fn mob(&self) -> MobRef;
     /// `GoalContext::random`.
+    ///
+    /// Not on wasm: a module draws from the copy `random_state` gives it.
+    #[cfg(not(target_arch = "wasm32"))]
     fn random(&mut self) -> &mut LegacyRandom;
+    /// A copy of the mob's random.
+    fn random_state(&self) -> LegacyRandom;
+    /// The mob's random after a module drew from its copy.
+    fn set_random_state(&mut self, random: LegacyRandom);
     /// `GoalContext::move_to`.
     fn move_to(&mut self, at: [f64; 3], speed: f64) -> bool;
     /// `GoalContext::move_to_path`.
     fn move_to_path(&mut self, path: Vec<PathNode>, speed: f64) -> Result<(), MoveToPathError>;
+    /// `GoalContext::set_wanted_position`.
+    fn set_wanted_position(&mut self, at: [f64; 3], speed: f64) -> bool;
     /// `GoalContext::stop_navigation`.
     fn stop_navigation(&mut self);
     /// `GoalContext::look_at`.
@@ -342,6 +425,93 @@ pub trait GoalCxBackend {
     fn add_delta_movement(&mut self, delta: [f64; 3]) -> bool;
 }
 
+/// What a goal says of itself once, when it is added.
+// hidden: a game-side helper, not part of the mod surface
+#[doc(hidden)]
+// exhaustive: the registrar builds it on the module's side
+#[derive(Clone, Copy, Debug, PartialEq, Eq, horizon_mod_api_macros::Wire)]
+pub struct GoalTraits {
+    pub flags: GoalFlags,
+    pub every_tick: bool,
+    pub interruptable: bool,
+}
+
+/// One call of a goal.
+// hidden: a game-side helper, not part of the mod surface
+#[doc(hidden)]
+// exhaustive: the five calls the selectors make
+#[derive(Clone, Copy, Debug, PartialEq, Eq, horizon_mod_api_macros::Wire)]
+pub enum GoalStep {
+    CanUse,
+    CanContinue,
+    Start,
+    Stop,
+    Tick,
+}
+
+/// A goal behind a handle, as a wasm module lends its own to the game.
+// hidden: a game-side helper, not part of the mod surface
+#[doc(hidden)]
+pub trait SharedGoal: Send + Sync + 'static {
+    /// Make `step` on the mob `cx` is of; true for a step that answers nothing.
+    fn run_goal(&self, step: GoalStep, cx: &mut dyn GoalCxBackend) -> bool;
+}
+crate::wire::wire_handlers::handler!(dyn SharedGoal, "SharedGoal");
+crate::wire::wire_handlers::handler!(dyn crate::EntityPart, "EntityPart");
+
+impl SharedGoal for Mutex<Box<dyn Goal>> {
+    fn run_goal(&self, step: GoalStep, cx: &mut dyn GoalCxBackend) -> bool {
+        let mut goal = self.lock().unwrap_or_else(PoisonError::into_inner);
+        let cx = &mut GoalContext::new(cx);
+        match step {
+            GoalStep::CanUse => return goal.can_use(cx),
+            GoalStep::CanContinue => return goal.can_continue(cx),
+            GoalStep::Start => goal.start(cx),
+            GoalStep::Stop => goal.stop(cx),
+            GoalStep::Tick => goal.tick(cx),
+        }
+        true
+    }
+}
+
+/// A wasm module's goal as the game's selectors run it.
+// hidden: a game-side helper, not part of the mod surface
+#[doc(hidden)]
+pub struct LentGoal {
+    pub traits: GoalTraits,
+    pub name: &'static str,
+    pub goal: Arc<dyn SharedGoal>,
+}
+impl Goal for LentGoal {
+    fn flags(&self) -> GoalFlags {
+        self.traits.flags
+    }
+    fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
+        self.goal.run_goal(GoalStep::CanUse, cx.write())
+    }
+    fn can_continue(&mut self, cx: &mut GoalContext<'_>) -> bool {
+        self.goal.run_goal(GoalStep::CanContinue, cx.write())
+    }
+    fn start(&mut self, cx: &mut GoalContext<'_>) {
+        self.goal.run_goal(GoalStep::Start, cx.write());
+    }
+    fn stop(&mut self, cx: &mut GoalContext<'_>) {
+        self.goal.run_goal(GoalStep::Stop, cx.write());
+    }
+    fn tick(&mut self, cx: &mut GoalContext<'_>) {
+        self.goal.run_goal(GoalStep::Tick, cx.write());
+    }
+    fn requires_update_every_tick(&self) -> bool {
+        self.traits.every_tick
+    }
+    fn is_interruptable(&self) -> bool {
+        self.traits.interruptable
+    }
+    fn name(&self) -> &'static str {
+        self.name
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,6 +527,20 @@ mod tests {
         }
         fn add_target_goal(&mut self, priority: i32, goal: Box<dyn Goal>) {
             self.targets.push((priority, goal.name()));
+        }
+        fn add_shared_goal(
+            &mut self,
+            target: bool,
+            priority: i32,
+            traits: GoalTraits,
+            name: &'static str,
+            goal: Arc<dyn SharedGoal>,
+        ) {
+            let goal = Box::new(LentGoal { traits, name, goal });
+            match target {
+                true => self.add_target_goal(priority, goal),
+                false => self.add_goal(priority, goal),
+            }
         }
         fn mob_id(&self) -> &str {
             "minecraft:zombie"

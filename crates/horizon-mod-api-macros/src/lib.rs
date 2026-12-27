@@ -287,8 +287,9 @@ fn expand(mut implementation: ItemImpl, export: bool) -> proc_macro2::TokenStrea
     // (arismoko/horizon#792): the goal, behavior and spawn-size registrars are not hooks, so
     // their names subscribe nothing.
     if name == "EntityPart" {
-        const ENTITY_PART_PLAIN: [&str; 5] = [
+        const ENTITY_PART_PLAIN: [&str; 6] = [
             "register_goals",
+            "collect_goals",
             "register_behaviors",
             "spawn_cluster_size",
             "is_shearable",

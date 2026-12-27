@@ -245,7 +245,6 @@ impl dyn Registrar + '_ {
     /// [`EntityPart::register_goals`] runs at every `Mob` construction of that
     /// type, spawning or loading, and its goals join the mob's selectors
     /// beside vanilla's.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn entity_part<P: EntityPart>(&mut self, entity: &str, part: P) {
         self.attach_entity_part(entity, type_name::<P>(), Arc::new(part));
     }
@@ -257,7 +256,6 @@ impl dyn Registrar + '_ {
     /// loads: only mob types (vanilla and mod) and mod general entity types keep Part state,
     /// and `minecraft:player`, any other vanilla family and an unknown id refuse the load,
     /// naming the type. `entity_part` itself checks no type.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn entity_part_with_state<P: crate::EntityPartState>(
         &mut self,
         entity: &str,
@@ -368,21 +366,12 @@ pub trait EntitiesRegistrar {
     /// Attach `part`, of kind `kind`, to the entity type `entity`
     /// (`minecraft:zombie`, `mymod:golem`): its `register_goals` runs at every
     /// `Mob` construction of that type.
-    ///
-    /// Not on wasm: the goal surface a part's `register_goals` hands the game
-    /// does not cross; entity parts are a native mod's .
-    /// The gate keeps a wasm mod's call a compile error, not a runtime one;
-    /// the generator still keeps the method off the wasm world by this doc.
-    #[cfg(not(target_arch = "wasm32"))]
     fn attach_entity_part(&mut self, entity: &str, kind: &'static str, part: Arc<dyn EntityPart>);
 
     /// Record the state declaration of entity Part `part` on entity type `entity`, or refuse
     /// it (as the mod's registration refusal too): see `PartStateDeclaration::check`, a key
     /// outside this mod's namespaces, or one it declared with another Wire layout. Mods reach
     /// it through `entity_part_with_state`.
-    ///
-    /// Not on wasm: entity parts and their state declarations are registered only by native mods.
-    #[cfg(not(target_arch = "wasm32"))]
     fn declare_entity_part_state(
         &mut self,
         entity: &str,

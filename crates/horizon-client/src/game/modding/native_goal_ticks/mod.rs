@@ -492,6 +492,14 @@ impl GoalCxBackend for GoalCx<'_, '_> {
         &mut self.m.random
     }
 
+    fn random_state(&self) -> LegacyRandom {
+        (*self.m.random).clone()
+    }
+
+    fn set_random_state(&mut self, random: LegacyRandom) {
+        *self.m.random = random;
+    }
+
     fn move_to(&mut self, at: [f64; 3], speed: f64) -> bool {
         // The navigation handle's own boundary: numbers the pathfinder does
         // not take refuse here as they refuse there.
@@ -513,6 +521,15 @@ impl GoalCxBackend for GoalCx<'_, '_> {
         let nodes: Vec<[f64; 3]> = path.iter().map(|n| [n.x, n.y, n.z]).collect();
         let followed = self.m.nav_move_to_supplied(self.w, &nodes, speed);
         super::native_mob_navigation::supplied_path_refusal(followed)
+    }
+
+    fn set_wanted_position(&mut self, at: [f64; 3], speed: f64) -> bool {
+        // The move control handle's own boundary (`MobRef::set_wanted_position`).
+        let finite = at.iter().all(|v| v.is_finite()) && speed.is_finite();
+        if finite {
+            self.m.ai.mov.set_wanted(at[0], at[1], at[2], speed);
+        }
+        finite
     }
 
     fn stop_navigation(&mut self) {

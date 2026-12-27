@@ -91,6 +91,7 @@ pub const SUBSCRIBED: &[(&str, &str)] = &[
     ("ItemPart", "item_subscribed"),
     ("MenuPart", "menu_subscribed"),
     ("FluidPart", "fluid_subscribed"),
+    ("EntityPart", "entity_subscribed"),
 ];
 
 /// The calls of one build and its core fingerprint.

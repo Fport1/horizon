@@ -186,7 +186,7 @@ pub fn attach(m: &mut Mob) {
         };
         attached
             .part()
-            .register_goals(&mut mod_api::GoalRegistrar::new(&mut registrar));
+            .collect_goals(&mut registrar);
     }
 }
 
@@ -209,6 +209,21 @@ impl mod_api::GoalRegistrarBackend for RegistrarFor<'_> {
     fn add_target_goal(&mut self, priority: i32, goal: Box<dyn mod_api::Goal>) {
         let goal = ModGoal::new(self.mob_entity, self.mod_id, self.part, goal);
         self.targets.add_boxed(priority, Box::new(goal));
+    }
+
+    fn add_shared_goal(
+        &mut self,
+        target: bool,
+        priority: i32,
+        traits: mod_api::GoalTraits,
+        name: &'static str,
+        goal: std::sync::Arc<dyn mod_api::SharedGoal>,
+    ) {
+        let goal = Box::new(mod_api::LentGoal { traits, name, goal });
+        match target {
+            true => self.add_target_goal(priority, goal),
+            false => self.add_goal(priority, goal),
+        }
     }
 
     fn mob_id(&self) -> &str {

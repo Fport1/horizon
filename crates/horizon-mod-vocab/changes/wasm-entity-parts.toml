@@ -1,0 +1,3 @@
+ids = ["fn:EntityPart::collect_goals", "fn:GoalContext::set_wanted_position"]
+why = "A WebAssembly mod could not give a mob a goal of its own: entity parts were native only. The same `EntityPart` and `Goal` code now runs in both kinds of mod. No goal could steer a flying or swimming mob, which has no path to follow."
+migrate = "Additive; a native part's goals run as before. Brain behaviours stay native."

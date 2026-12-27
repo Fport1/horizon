@@ -1,6 +1,38 @@
 # Entity parts and mob goals
 
-Use entity Parts in native mods. `r.entity_part` is absent from wasm builds.
+Entity Parts and goals are written the same way in native and WebAssembly mods. A whole one, a
+zombie that jumps now and then:
+
+```rust,ignore
+use mod_api::prelude::*;
+use mod_api::{EntityPart, Goal, GoalContext, GoalFlags, GoalRegistrar, RandomSource};
+
+struct Hop;
+impl Goal for Hop {
+    fn flags(&self) -> GoalFlags {
+        GoalFlags::JUMP
+    }
+    fn can_use(&mut self, cx: &mut GoalContext<'_>) -> bool {
+        cx.random().next_int_bound(60).unwrap_or(1) == 0
+    }
+    fn start(&mut self, cx: &mut GoalContext<'_>) {
+        cx.jump();
+    }
+    // One jump; the next draw may start another.
+    fn can_continue(&mut self, _: &mut GoalContext<'_>) -> bool {
+        false
+    }
+}
+
+struct Hopper;
+#[mod_api::horizon_part]
+impl EntityPart for Hopper {
+    fn register_goals(&self, goals: &mut GoalRegistrar<'_>) {
+        goals.add_goal(3, Hop);
+    }
+}
+// In `Hooks::register`: r.entity_part("minecraft:zombie", Hopper);
+```
 
 `r.entity_part("minecraft:zombie", ZombieGoals)` attaches an `EntityPart` to one entity type, a mod's
 own or vanilla's. Its method `register_goals` runs at every `Mob` construction of that type —
@@ -24,7 +56,8 @@ on the mob's two selectors; `GoalFlags` claims `MOVE`, `LOOK`, `JUMP` and `TARGE
 does, and an eligible goal with a higher priority (a lower number) interrupts a running goal
 holding the same flag only when the running goal's `Goal::is_interruptable` returns true. A goal
 object is per mob, built fresh at every construction, and its state is never saved: a goal that needs
-memory across loads keeps it in attachments. The goal wrapper and read view are created only where a mod goal runs.
+memory across loads keeps it in attachments. A WebAssembly mod's goal says its flags, its name and
+whether it can be interrupted once, when it is added; a native one may change them later. The goal wrapper and read view are created only where a mod goal runs.
 
 A `Goal` reads and writes through its `GoalContext`: `mob()` is a fresh handle of the mob it runs on,
 `host()` the tick's read view, `random()` the mob's own random (`mob.getRandom()`, so a mod's draws
@@ -44,7 +77,8 @@ stuck check and per-node timeout still drop it as for any path. Unloaded and out
 are classified using void air without loading chunks; finite positions are not refused for their
 size. Submission, classification and trimming take linear work and allocate per-node storage.
 Optional per-node type overrides are not supported: the engine supplies every classification.
-Other writes include `look_at(pos)` (`LookControl`), `jump()`,
+Other writes include `set_wanted_position(pos, speed)` (`MoveControl`: straight there with no path, for a
+flying or swimming mob; ask it every tick), `look_at(pos)` (`LookControl`), `jump()`,
 `delta_movement()`, `set_delta_movement([x, y, z])`, and `add_delta_movement([dx, dy, dz])`
 (`Entity.getDeltaMovement`, `setDeltaMovement`, and `addDeltaMovement` on the ticking mob,
 refusing non-finite inputs or sums unchanged), and `set_target(Option<LivingRef>)`
@@ -53,7 +87,9 @@ with its setter's side effects, and a brain-backed species refuses, since its ta
 memory that `MobRef::set_brain_target` writes from a server host). `attack(target)` deals the mob's
 own melee blow (`Mob.doHurtTarget`) to a mob or the player the tick sees, without the swing, the
 cooldown or the reach check, which stay the goal's. Other writes to other entities
-are not part of a goal; the write handles a `ServerHost` takes do not exist in a goal tick.
+are not part of a goal; the write handles a `ServerHost` takes do not exist in a goal tick. To spawn a
+projectile, play a sound or change the level from a goal, push what to do on a list of your mod and
+empty the list in `server_tick`, where the `ServerHost` is: it happens before the next tick.
 Clearing a fox's target ends defending without changing its trusted entities. An enderman's
 target controls its creepy flag and attacking speed modifier; clearing it also clears its stared-at
 flag. A zombified piglin schedules its first anger sound and next alert when it acquires a target
@@ -102,12 +138,12 @@ let full = Robot::edit_state(host, robot, |_, charge| {
   `minecraft:player` (a player's respawn identity is not decided yet), every other vanilla family
   (boats, minecarts, items, projectiles, armor stands...) and an unknown id refuse the load with
   `PartStateRefusal::EntityKind`, naming the type. `entity_part` itself checks no type.
-- The declaration is refused at the call as for block entities, copying on death included. Like
-  `entity_part`, `entity_part_with_state` is native-only; Part state is server-side for now.
+- The declaration is refused at the call as for block entities, copying on death included, and
+  without a codec in a WebAssembly mod. Part state is server-side for now.
 
 ## Brain behaviors
 
-`EntityPart::register_behaviors` receives a `BehaviorRegistrar` whenever a brain-driven species builds or rebuilds its brain. Use `add(activity, priority, min_duration, max_duration, requirements, behavior)` to join a fresh `Behavior` to the species' supported activity. Registration returns a `BehaviorRefusal` for an unsupported activity or invalid duration. Behaviors start and stop in vanilla `Brain.tick` order: priority, activity bucket, then insertion order, with mod behaviors after vanilla behaviors in the same bucket. Their state is not saved. `BehaviorCx` provides the mob, host, random source and typed brain memory access; each species refuses memories it does not support.
+Native mods only. `EntityPart::register_behaviors` receives a `BehaviorRegistrar` whenever a brain-driven species builds or rebuilds its brain. Use `add(activity, priority, min_duration, max_duration, requirements, behavior)` to join a fresh `Behavior` to the species' supported activity. Registration returns a `BehaviorRefusal` for an unsupported activity or invalid duration. Behaviors start and stop in vanilla `Brain.tick` order: priority, activity bucket, then insertion order, with mod behaviors after vanilla behaviors in the same bucket. Their state is not saved. `BehaviorCx` provides the mob, host, random source and typed brain memory access; each species refuses memories it does not support.
 
 ## Spawn groups and shearing
 

@@ -179,6 +179,8 @@ const EXPORTS: &[&str] = &[
     "CriterionTest",
     // Registration sends the owner to the game, never back to another mod.
     "CraftingRecipeHandlerV2",
+    "EntityPart",
+    "SharedGoal",
 ];
 
 /// Every exported trait: [`EXPORTS`], then the handler traits `mod_api`'s capability keys name
@@ -703,9 +705,13 @@ fn method(
 }
 
 /// Methods the guest proxy computes locally from its own trait impls (no wire call of their own;
-/// their returned handle's methods cross through the backend imports).
+/// their returned handle's methods cross through the backend imports), and the part method another
+/// one calls (`EntityPart::collect_goals`).
 fn computed_in_mod(owner: &str, name: &str) -> bool {
-    matches!((owner, name), ("LevelHost", "block_states"))
+    matches!(
+        (owner, name),
+        ("LevelHost", "block_states") | ("EntityPart", "register_goals")
+    )
 }
 
 fn hidden(attrs: &[syn::Attribute]) -> bool {
