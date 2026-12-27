@@ -2732,6 +2732,40 @@ mod tests {
         assert!(loaded.extra.player_created);
     }
 
+    /// A type declared in content files has a row in the live map's catalog: its template's, with
+    /// its own attributes over it. A row a mod declared in code stays.
+    #[test]
+    fn a_content_files_living_type_has_live_attributes() {
+        use super::super::resource_load::with_content_types;
+        use horizon_world::attributes::entity::Catalog;
+        let bits = |n: f64| format!("{:016x}", n.to_bits());
+        let attribute = |id: &str, default: f64| {
+            serde_json::json!({"id": id, "default": bits(default), "min": bits(0.0),
+                "max": bits(1024.0), "syncable": true})
+        };
+        let catalog = Catalog::from_json(&serde_json::json!({
+            "data_version": horizon_world::DATA_VERSION,
+            "attributes": [attribute("minecraft:max_health", 20.0), attribute("minecraft:armor", 0.0)],
+            "entities": {"minecraft:zombie":
+                {"minecraft:max_health": bits(20.0), "minecraft:armor": bits(2.0)}},
+        }))
+        .unwrap()
+        .with_entity_row("ruby:coded", "minecraft:zombie", &[("minecraft:max_health".into(), 9.0)])
+        .unwrap();
+        let types = serde_json::json!({
+            "minecraft:zombie": {"attributes": {"minecraft:max_health": 20.0}},
+            "ruby:ghoul": {"template": "minecraft:zombie", "attributes": {"minecraft:max_health": 40.0}},
+            "ruby:coded": {"template": "minecraft:zombie", "attributes": {"minecraft:max_health": 40.0}},
+            "ruby:bolt": {"template": "minecraft:snowball"},
+        });
+        let rows = with_content_types(&catalog, &types).unwrap();
+        let base = |entity: &str, name: &str| rows.default_base(entity, rows.id(name).unwrap());
+        assert_eq!(base("ruby:ghoul", "minecraft:max_health"), Some(40.0));
+        assert_eq!(base("ruby:ghoul", "minecraft:armor"), Some(2.0), "the template's");
+        assert_eq!(base("ruby:coded", "minecraft:max_health"), Some(9.0));
+        assert_eq!(base("ruby:bolt", "minecraft:max_health"), None);
+    }
+
     /// A mod's declared attribute set (arismoko/horizon#845, `EntityAttributeCreationEvent`)
     /// reaches everything a mob of the type is: the fields it spawns with,
     /// the finalize defaults and the live attribute map's catalog row —
