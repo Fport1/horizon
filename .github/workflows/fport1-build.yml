@@ -98,21 +98,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux
-            os: ubuntu-22.04
-            dir: horizon-linux-x86_64
-            asset: horizon-game-linux-x86_64.tar.gz
-          - name: windows
-            os: windows-latest
-            dir: horizon-windows-x64
-            asset: horizon-game-windows-x64.zip
-            exe: .exe
-            rustflags: -C target-feature=+crt-static
-          - name: macos
-            os: macos-latest
-            dir: horizon-macos-arm64
-            asset: horizon-game-macos-arm64.zip
+        # Sin publicar (pruebas), solo Windows: Linux y Mac no se usan hasta la release y gastan máquinas de GitHub
+        include: >-
+          ${{ fromJSON(inputs.publish && '[
+          {"name":"linux","os":"ubuntu-22.04","dir":"horizon-linux-x86_64","asset":"horizon-game-linux-x86_64.tar.gz"},
+          {"name":"windows","os":"windows-latest","dir":"horizon-windows-x64","asset":"horizon-game-windows-x64.zip","exe":".exe","rustflags":"-C target-feature=+crt-static"},
+          {"name":"macos","os":"macos-latest","dir":"horizon-macos-arm64","asset":"horizon-game-macos-arm64.zip"}
+          ]' || '[
+          {"name":"windows","os":"windows-latest","dir":"horizon-windows-x64","asset":"horizon-game-windows-x64.zip","exe":".exe","rustflags":"-C target-feature=+crt-static"}
+          ]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     env:
