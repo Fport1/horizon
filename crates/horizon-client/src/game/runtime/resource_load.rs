@@ -513,6 +513,12 @@ pub(super) fn gameplay_tables(
                         })?,
                 );
             }
+            // The types content files declare have their attributes in the type table alone:
+            // without a row here no effect, equipment or `/attribute` reaches their live map.
+            motion.attributes = std::sync::Arc::new(with_content_types(
+                &motion.attributes,
+                &horizon_world::json_file::read(&root.join("entity-types.json")).unwrap_or_default(),
+            )?);
             // arismoko/horizon#846: then the attributes mods add to existing types
             // (`EntityAttributeModificationEvent`, fired after the creation
             // event), on the same catalog rows.
@@ -534,6 +540,36 @@ pub(super) fn gameplay_tables(
         behaviour_sources,
         facts,
     })
+}
+
+/// The catalog with a row for each living type of `types` (`entity-types.json`) that copies a
+/// template and has none yet: its template's, with the attributes the type table gives it.
+pub(super) fn with_content_types(
+    catalog: &horizon_world::attributes::entity::Catalog,
+    types: &serde_json::Value,
+) -> std::result::Result<horizon_world::attributes::entity::Catalog, String> {
+    let mut catalog = catalog.clone();
+    let Some(health) = catalog.id("minecraft:max_health") else {
+        return Ok(catalog);
+    };
+    for (id, row) in types.as_object().into_iter().flatten() {
+        let (Some(template), Some(attributes)) =
+            (row["template"].as_str(), row["attributes"].as_object())
+        else {
+            continue;
+        };
+        if catalog.default_base(id, health).is_some() {
+            continue;
+        }
+        let bases: Vec<(String, f64)> = attributes
+            .iter()
+            .filter_map(|(name, base)| Some((name.clone(), base.as_f64()?)))
+            .collect();
+        catalog = catalog
+            .with_entity_row(id, template, &bases)
+            .map_err(|error| format!("attributes of the entity type {id}: {error}"))?;
+    }
+    Ok(catalog)
 }
 
 /// The catalog with the attribute types mods declared (arismoko/horizon#812,
