@@ -541,7 +541,9 @@ fn celestial_color(in: Out) -> vec4<f32> {
     }
     return color;
 }
-@fragment fn fs_celestial(in: Out) -> @location(0) vec4<f32> {
+@fragment fn fs_celestial(in: Out, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    // An added quad that culls would count twice with the one on its other side.
+    if out_cull(in) != 0u && !front && (in.flat_data.x & 0xffffu) == 51u { discard; }
     let color = celestial_color(in);
     if HDR_WRITE_LIGHT && globals.hdr_light.w != 0.0 {
         return vec4(hdr_written(color.rgb, hdr_entity_mark(in), globals.hdr_settings), color.a);
