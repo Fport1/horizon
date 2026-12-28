@@ -1,0 +1,3 @@
+ids = ["hook:dragon_layers", "type:DragonLayersEvent"]
+why = "Entity layers refuse the ender dragon, so a mod could not frost, crack or scorch it without replacing its texture for good."
+migrate = "Additive."

@@ -4618,6 +4618,14 @@ impl Game<'_> {
             let full = horizon_client::mobs::render::FULL_BRIGHT;
             horizon_client::mobs::render::draw(model, base, &poses, glow, color, full, 0, out);
         }
+        // The mods' pictures over the skin, in its light and with its red flash.
+        if mask.is_none() {
+            for (layer, tint) in self.dragon_layer_sprites(d.id) {
+                horizon_client::mobs::render::draw(
+                    model, base, &poses, layer, tint, light, overlay, out,
+                );
+            }
+        }
         // RenderTypes.eyes: the glowing eyes, added on top.
         let eyes_start = additive.len();
         horizon_client::mobs::render::draw(
