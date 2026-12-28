@@ -8,7 +8,10 @@ use horizon_core::{
 };
 use std::{
     collections::{VecDeque, hash_map::Entry},
-    sync::{Arc, OnceLock},
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +25,20 @@ pub enum Precipitation {
     Rain,
     Snow,
 }
+/// Whether it rains in the biomes without precipitation too, as a mod asked for the world that is
+/// open. The weather and what stands in it read it; world generation doesn't.
+static RAIN_IN_DRY_BIOMES: AtomicBool = AtomicBool::new(false);
+
+/// Sets [`RAIN_IN_DRY_BIOMES`]; a world opens and closes with it off.
+pub fn set_rain_in_dry_biomes(on: bool) {
+    RAIN_IN_DRY_BIOMES.store(on, Ordering::Relaxed);
+}
+
+/// Whether a biome that has `precipitation` in its file, or hasn't, has any now.
+pub fn precipitates(precipitation: bool) -> bool {
+    precipitation || RAIN_IN_DRY_BIOMES.load(Ordering::Relaxed)
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct BiomeTemperatureSettings {
     pub base_temperature: f32,

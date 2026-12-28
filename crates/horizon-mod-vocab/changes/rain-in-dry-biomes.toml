@@ -1,0 +1,3 @@
+ids = ["fn:set_rain_in_dry_biomes", "fn:set_client_rain_in_dry_biomes"]
+why = "Which biomes have rain was fixed when the world loaded: a mod could not have a storm reach the desert."
+migrate = "Additive."

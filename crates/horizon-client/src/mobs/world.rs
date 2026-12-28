@@ -741,7 +741,7 @@ impl MobWorld<'_> {
         }
         let chunk = self.world.chunks.get(&(x >> 4, z >> 4))?;
         let biome = self.biomes.get(chunk.biome(x, y, z));
-        if !biome.precipitation {
+        if !horizon_world::worldgen::biome_temperature::precipitates(biome.precipitation) {
             return None;
         }
         Some(biome.temperature_at(BlockPos::new(x, y, z), self.sea_level) >= 0.15)

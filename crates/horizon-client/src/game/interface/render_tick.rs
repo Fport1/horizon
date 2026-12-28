@@ -699,7 +699,9 @@ impl Game<'_> {
             .chunks
             .get(&(b[0] >> 4, b[2] >> 4))
             .map_or(0, |c| c.biome(b[0], b[1], b[2]));
-        let rains = world_biomes!(self).get(biome).precipitation;
+        let rains = horizon_world::worldgen::biome_temperature::precipitates(
+            world_biomes!(self).get(biome).precipitation,
+        );
         (rain, self.world.light(b[0], b[1], b[2]) >> 4, rains)
     }
     /// Under `HORIZON_STILL` a frozen client's rain fog sits at its level, as the rain does: it

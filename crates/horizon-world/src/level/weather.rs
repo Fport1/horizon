@@ -4,7 +4,9 @@
 use super::{Behaviours, LevelAccess, Precipitation, PrecipitationKind};
 use crate::{
     fluid::FluidKind,
-    worldgen::biome_temperature::{BiomeTemperatureSettings, Precipitation as BiomePrecipitation},
+    worldgen::biome_temperature::{
+        BiomeTemperatureSettings, Precipitation as BiomePrecipitation, precipitates,
+    },
 };
 use horizon_core::{geometry::Direction, position::BlockPos};
 
@@ -30,7 +32,12 @@ impl Behaviours {
         pos: BlockPos,
         sea: i32,
     ) -> BiomePrecipitation {
-        settings.precipitation_at(pos, sea)
+        let has_precipitation = precipitates(settings.has_precipitation);
+        BiomeTemperatureSettings {
+            has_precipitation,
+            ..settings
+        }
+        .precipitation_at(pos, sea)
     }
     /// `getHeightmapPos(MOTION_BLOCKING, pos)`: the sea level + 1 outside
     /// -30000000 <= x, z < 30000000 (`Level.getHeight`), else scanning down

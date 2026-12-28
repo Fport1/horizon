@@ -112,6 +112,13 @@ impl Game<'_> {
         self.native_level_world(level)?;
         Some(self.spawn_policy(level.dimension()).flags)
     }
+    /// Whether it rains in the biomes without precipitation, for the world that is open.
+    pub(super) fn set_rain_in_dry_biomes(&mut self, on: bool) {
+        horizon_world::worldgen::biome_temperature::set_rain_in_dry_biomes(on);
+    }
+    pub(super) fn set_client_rain_in_dry_biomes(&mut self, on: bool) {
+        self.set_rain_in_dry_biomes(on);
+    }
     /// Sets the level's natural spawning limits for the rest of the open. False for a
     /// stale handle or on a client.
     pub(super) fn level_set_spawn_limits(&mut self, level: LevelRef, limits: SpawnLimits) -> bool {

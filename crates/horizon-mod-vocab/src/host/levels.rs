@@ -1247,6 +1247,15 @@ pub trait LevelsBackendMut {
     #[access(WorldOnly)]
     fn level_set_spawn_limit(&mut self, level: LevelRef, category: MobCategory, limit: u32)
     -> bool;
+    /// Side: server.
+    /// Whether rain also falls in the biomes without precipitation (deserts, savannas,
+    /// badlands), from now on and in every level: it wets who stands in it, puts fires out and
+    /// fills cauldrons. By their temperature it is rain or snow. Off when a world opens, and not
+    /// saved: set it in `server_started` too. A client draws the rain by its own setting
+    /// (`ClientHost::set_client_rain_in_dry_biomes`), so tell it what the server has. New chunks
+    /// generate as the biomes say.
+    #[access(WorldOnly)]
+    fn set_rain_in_dry_biomes(&mut self, on: bool);
     /// Sets how many ticks pass between one category's natural spawn passes (Paper's
     /// `World#setTicksPerSpawns`), from the next pass on: 1 is every tick, as monsters have it,
     /// and vanilla gives creatures 400. Kept and refused as `set_spawn_limits`. False, with

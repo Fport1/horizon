@@ -333,6 +333,12 @@ pub trait ClientViewClientHost {
         tiles: &[(i32, i32, u8)],
     ) -> Result<Vec<Option<LodTileFootprint>>, String>;
     /// Side: client.
+    /// Whether this client draws rain, and hears it, in the biomes without precipitation, as
+    /// `ServerHost::set_rain_in_dry_biomes` has it fall on the server: a mod sends its players
+    /// what it set there. In single player the two are one setting. Off when a world opens.
+    #[access(WorldOnly)]
+    fn set_client_rain_in_dry_biomes(&mut self, on: bool);
+    /// Side: client.
     /// Points the view at `entity` (`Minecraft.setCameraEntity`), as a server's camera packet
     /// does; the local player's own ref puts it back. True when the view now follows it; false,
     /// with nothing changed, for a stale ref, an entity this window is not shown, or one the
