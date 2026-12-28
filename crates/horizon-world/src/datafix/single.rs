@@ -97,6 +97,39 @@ pub fn upgrade_item_stack(data_version: i32, tag: Compound) -> Result<Compound, 
     upgraded(Ty::ItemStack, tag, data_version)
 }
 
+/// Every item stack inside `data`, a value the fixes know nothing of (what a mod saved) at `data_version`, upgraded
+/// in place, and the ids mods renamed. A stack is a compound with an `id` that is a string and a number called
+/// `count` or, before 1.20.5, `Count`; what it holds is upgraded with it. One that can't be is left as it was.
+pub fn upgrade_item_stacks(data_version: i32, data: &mut Tag) {
+    if data_version < 0 || data_version >= CURRENT {
+        return;
+    }
+    super::renames::apply(data, data_version);
+    each_stack(data_version, data);
+}
+
+fn each_stack(data_version: i32, data: &mut Tag) {
+    match data {
+        Tag::List(values) => {
+            (values.iter_mut()).for_each(|value| each_stack(data_version, value));
+        }
+        Tag::Compound(fields) => {
+            let number = |name: &str| {
+                matches!(fields.get(&JavaString::from(name)), Some(Tag::Byte(_) | Tag::Int(_)))
+            };
+            let named = matches!(fields.get(&JavaString::from("id")), Some(Tag::String(_)));
+            if named && (number("count") || number("Count")) {
+                if let Ok(stack) = upgrade_item_stack(data_version, fields.clone()) {
+                    *fields = stack;
+                }
+            } else {
+                (fields.values_mut()).for_each(|value| each_stack(data_version, value));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// `tag` when its version can be upgraded from and it is within [`MAX_DEPTH`]. A refused value is taken apart
 /// without recursion, as a value too deep could not be dropped otherwise.
 fn checked(data_version: i32, tag: Compound) -> Result<Compound, UpgradeError> {

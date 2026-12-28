@@ -1237,7 +1237,9 @@ A world names a mod's blocks, items and entities by id, and an entity's Java cla
   "ids": { "ruby:old_ore": "ruby:ore", "ruby:icicle": "minecraft:icicle" },
   "entity_data": {
     "ruby:golem": { "attachment": "ruby:java", "fields": ["Mood", "Rank"] }
-  }
+  },
+  "saved_data": { "ruby_market": "ruby:market" },
+  "java_attachments": ["ruby:rank"]
 }
 ```
 
@@ -1252,6 +1254,30 @@ one may be anyone's, and may not be renamed itself.
 it with an `AttachmentType` of that name that has a codec ([Attachments](../concepts/attachments.md)). It applies to
 worlds of any version, once per entity: one that has the attachment already keeps it. The type and the attachment must
 be in the mod's namespaces, and fields the game reads itself (`UUID`, `Pos`, `Passengers`...) can't be taken.
+
+`saved_data` reads the files the Java build kept in a dimension's `data` folder (`SavedData`): the name is the file's
+path there without `.dat` (`ruby_market` for 1.21's `data/ruby_market.dat`, `ruby/market` for 26's
+`data/ruby/market.dat`), and its `data` becomes the level's attachment of that id, as one compound. A world's old
+`data`, `DIM-1/data` and `DIM1/data` folders are looked in too. Of two files for one attachment, the one saved by the
+newer version counts. It happens once: a level that has the attachment keeps it, and the file is never changed.
+
+`java_attachments` reads what the Java build attached to players and entities through Fabric's attachment API or
+NeoForge's data attachments, each into the mod's own attachment of the same id. A value that is no compound (a number, a
+text, a list) arrives in one, under `value`.
+
+The items inside both are upgraded to the current version, and the `ids` renamed. The mod reads them as any attachment:
+
+```rust,ignore
+static MARKET: AttachmentType<Compound> = AttachmentType {
+    namespace: "ruby",
+    name: "market",
+    default: Compound::new,
+    codec: Some(AttachmentCodec { encode: |data| Ok(data.clone()), decode: |data| Ok(data.clone()) }),
+    copy_on_death: false,
+    sync: false,
+};
+let market = MARKET.get(host, Holder::Level)?;
+```
 
 An entity type the mod does not declare, in a namespace it owns, is kept in the save as it was, neither ticked nor
 shown, so a world can be opened before every entity is ported.

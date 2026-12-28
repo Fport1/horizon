@@ -38,7 +38,7 @@ use horizon_core::nbt::Tag;
 use schema::{Key, Ty, key, walk};
 pub use single::{
     MAX_DEPTH, UpgradeError, upgrade_block_entity, upgrade_block_state, upgrade_entity,
-    upgrade_item_stack,
+    upgrade_item_stack, upgrade_item_stacks,
 };
 pub use tables::{available as tables_available, set_resources};
 
@@ -429,12 +429,26 @@ pub fn summary(mut root: Tag) -> Tag {
 /// `PlayerDataStorage.load`: the DataVersion field stays as loaded.
 pub fn update_player(tag: &mut Tag) {
     let version = dynamic::as_int(tag.get("DataVersion"), -1);
+    java_attachments(tag, version);
     update(Ty::Player, tag, version, CURRENT);
+}
+
+/// Where Fabric and NeoForge save the attachments of their mods, in an entity or a player.
+pub const JAVA_ATTACHMENTS: [&str; 2] = ["fabric:attachments", "neoforge:attachments"];
+
+/// The items inside a Java mod loader's attachments: no fix of the game reaches those fields.
+fn java_attachments(holder: &mut Tag, version: i32) {
+    for key in JAVA_ATTACHMENTS {
+        if let Some(saved) = holder.get_mut(key) {
+            single::upgrade_item_stacks(version, saved);
+        }
+    }
 }
 
 /// [`update_player`] up to an older DataVersion.
 pub fn update_player_to(tag: &mut Tag, to: i32) {
     let version = dynamic::as_int(tag.get("DataVersion"), -1);
+    java_attachments(tag, version);
     update(Ty::Player, tag, version, to);
     dynamic::set(tag, "DataVersion", Tag::Int(to));
 }

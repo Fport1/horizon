@@ -4219,12 +4219,15 @@ impl SaveDir {
         let mut blocked = self.attachments_blocked.lock().unwrap();
         let path = self.attachments_path();
         *blocked = false;
+        // What a Java build of a mod kept in this world joins what the level already has.
+        let read = |mut data| {
+            crate::world_import::saved_data(&self.root, &mut data);
+            horizon_mod_runtime::attachments::Attachments::from_nbt(data)
+        };
         let why = match try_read_dat(&path) {
-            Err(DatIssue::Missing) => return Default::default(),
+            Err(DatIssue::Missing) => return read(Default::default()),
             Ok(Tag::Compound(mut root)) => match root.remove(&JavaString::from("data")) {
-                Some(Tag::Compound(data)) => {
-                    return horizon_mod_runtime::attachments::Attachments::from_nbt(data);
-                }
+                Some(Tag::Compound(data)) => return read(data),
                 _ => "no data compound".to_owned(),
             },
             Ok(_) => "no data compound".to_owned(),
@@ -4237,7 +4240,7 @@ impl SaveDir {
                 path.display()
             );
         }
-        Default::default()
+        read(Default::default())
     }
 
     /// Save this dimension's server-owned mod attachments; nothing while it has none and never had.
@@ -5772,11 +5775,13 @@ fn read_player_compound(path: &Path) -> Option<Tag> {
 
 /// [`read_player_dat`]'s upgrade of a player compound already read: its DataFixers when its
 /// DataVersion (-1 when it has none, `NbtUtils.getDataVersion`) is older than this version, then
-/// stamped current so a later read doesn't fix it again. A fix that fails leaves it as read.
+/// stamped current so a later read doesn't fix it again. A fix that fails leaves it as read. What the
+/// loaded mods' Java builds attached to the player then moves to their own attachments.
 pub fn upgrade_player_tag(tag: &mut Tag) {
     upgrade_tag(tag, -1, "player file", |t| {
         horizon_world::datafix::update_player(t)
     });
+    crate::world_import::player_data(tag);
 }
 /// `SavedDataStorage.readTagFromDisk`: a saved data file under a `data` folder (`data/minecraft/
 /// maps/0.dat`, a dimension's `data/minecraft/raids.dat`), brought to the current version by its

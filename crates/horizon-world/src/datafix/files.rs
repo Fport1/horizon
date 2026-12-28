@@ -451,6 +451,7 @@ fn level_dat_to_saved_data(base: &Path) -> io::Result<()> {
     )?;
     if let Some(mut player) = remove(&mut content, "Player") {
         let from = data_version(&player, -1);
+        super::java_attachments(&mut player, from);
         update(Ty::Player, &mut player, from, V);
         let uuid = match player.get("UUID") {
             Some(u) => u.clone(),

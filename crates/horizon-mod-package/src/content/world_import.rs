@@ -32,6 +32,14 @@ pub struct WorldImport {
     /// By entity type, the fields its Java class saved, and the attachment that gets them.
     #[serde(default)]
     pub entity_data: BTreeMap<String, EntityData>,
+    /// The files its Java build saved in a dimension's `data` folder (`SavedData`), by their
+    /// path there without `.dat`, and the attachment of the level that gets each one's data.
+    #[serde(default)]
+    pub saved_data: BTreeMap<String, String>,
+    /// The attachments its Java build saved with players and entities (Fabric's attachment API,
+    /// NeoForge's data attachments), read by an attachment of the same id.
+    #[serde(default)]
+    pub java_attachments: Vec<String>,
 }
 
 /// Where the fields an entity's Java class saved go.
@@ -52,8 +60,12 @@ impl WorldImport {
             id.split_once(':')
                 .is_some_and(|(namespace, _)| owned.iter().any(|owned| owned == namespace))
         };
-        if self.ids.is_empty() && self.entity_data.is_empty() {
-            return Err("has neither ids nor entity_data".into());
+        if self.ids.is_empty()
+            && self.entity_data.is_empty()
+            && self.saved_data.is_empty()
+            && self.java_attachments.is_empty()
+        {
+            return Err("has neither ids, entity_data, saved_data nor java_attachments".into());
         }
         match self.before_data_version {
             None if !self.ids.is_empty() => return Err("ids need before_data_version".into()),
@@ -94,6 +106,22 @@ impl WorldImport {
                 return Err(format!("{kind}: the game reads {field} itself"));
             }
         }
+        for (file, attachment) in &self.saved_data {
+            if !(file.split('/')).all(mod_vocab::ConfigPath::is_valid_name) {
+                return Err(format!("{file:?} is not a file of a data folder"));
+            }
+            if file.starts_with("minecraft/") || file.starts_with("horizon/") {
+                return Err(format!("{file}: the game reads that file itself"));
+            }
+            if !namespaced_id(attachment) || !owns(attachment) {
+                return Err(format!(
+                    "{file}: attachment {attachment:?} is not in this mod's namespaces"
+                ));
+            }
+        }
+        if let Some(id) = (self.java_attachments.iter()).find(|id| !namespaced_id(id) || !owns(id)) {
+            return Err(format!("{id:?} is not an attachment in this mod's namespaces"));
+        }
         Ok(())
     }
 }
@@ -112,11 +140,26 @@ mod tests {
         check(
             r#"{"before_data_version": 5122,
                 "ids": {"ruby:old_ore": "ruby:ore", "gems:icicle": "minecraft:icicle"},
-                "entity_data": {"ruby:golem": {"attachment": "ruby:saved", "fields": ["Mood"]}}}"#,
+                "entity_data": {"ruby:golem": {"attachment": "ruby:saved", "fields": ["Mood"]}},
+                "saved_data": {"ruby_market": "ruby:market", "gems/bank": "gems:bank"},
+                "java_attachments": ["ruby:rank"]}"#,
         )
         .unwrap();
         for (json, why) in [
             ("{}", "neither"),
+            (r#"{"saved_data": {"../level": "ruby:a"}}"#, "not a file"),
+            (
+                r#"{"saved_data": {"minecraft/raids": "ruby:a"}}"#,
+                "the game reads",
+            ),
+            (
+                r#"{"saved_data": {"ruby_market": "other:a"}}"#,
+                "this mod's namespaces",
+            ),
+            (
+                r#"{"java_attachments": ["other:rank"]}"#,
+                "this mod's namespaces",
+            ),
             (r#"{"ids": {"ruby:a": "ruby:b"}}"#, "before_data_version"),
             (
                 r#"{"before_data_version": 5, "ids": {"minecraft:stone": "ruby:b"}}"#,
