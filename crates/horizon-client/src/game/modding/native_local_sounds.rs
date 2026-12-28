@@ -105,6 +105,18 @@ impl ModSounds {
             .insert(id, (Arc::new(samples), rate, channels, start));
         handle
     }
+    /// Forgets the sounds a level change stops, all but those asked `across_levels`: the queued
+    /// ones that aren't, the started ones the engine no longer plays, and the changes asked of
+    /// them.
+    pub(super) fn leave_level(&mut self, playing: impl Fn(InstanceId) -> bool) {
+        let queued = self.queued.get_mut();
+        queued.retain(|(_, sound, _)| sound.across_levels);
+        self.started.retain(|_, instance| playing(*instance));
+        let waiting = |id: &u64| queued.iter().any(|(queued, ..)| queued == id);
+        self.pcm.get_mut().retain(|id, _| waiting(id));
+        let started = &self.started;
+        (self.changes.get_mut()).retain(|(id, _)| waiting(id) || started.contains_key(id));
+    }
     /// Forgets every mod sound: the queued plays, the changes asked of them and the started
     /// ones' instances, as a level change stops every sound. Their handles read `Stopped`;
     /// handles are still never reused.

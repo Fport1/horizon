@@ -106,6 +106,10 @@ pub struct SoundPlay {
     /// changes can refresh any matching sound. An invalid edit stops the live channel.
     #[wire(since = 3, absent = SoundEffects::NONE)]
     pub effects: SoundEffects,
+    /// It plays on when the player changes level, where every other sound stops: a song through a
+    /// scene that crosses dimensions. Leaving the world still stops it.
+    #[wire(since = 7, absent = false)]
+    pub across_levels: bool,
 }
 
 impl SoundPlay {
@@ -124,6 +128,7 @@ impl SoundPlay {
             attenuation: SoundAttenuation::None,
             relative: true,
             effects: SoundEffects::NONE,
+            across_levels: false,
         }
     }
     /// Sound event `identifier` at `position` on `source`, fading with distance, at volume
@@ -140,6 +145,7 @@ impl SoundPlay {
             attenuation: SoundAttenuation::Linear,
             relative: false,
             effects: SoundEffects::NONE,
+            across_levels: false,
         }
     }
     /// The same sound at `volume`.
@@ -155,6 +161,13 @@ impl SoundPlay {
         Self {
             looping: true,
             delay,
+            ..self
+        }
+    }
+    /// The same sound playing on when the player changes level.
+    pub fn across_levels(self) -> Self {
+        Self {
+            across_levels: true,
             ..self
         }
     }

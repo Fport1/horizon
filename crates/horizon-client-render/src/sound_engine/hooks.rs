@@ -123,6 +123,7 @@ impl SoundInstance {
         };
         sound.relative = self.relative;
         sound.effects = self.effects;
+        sound.across_levels = self.across_levels;
     }
 
     /// A sound a mod asks for (`ClientHost::play_local_sound`), through the same mapping
@@ -164,6 +165,7 @@ impl SoundInstance {
         };
         self.relative = edited.relative;
         self.effects = edited.effects;
+        self.across_levels = edited.across_levels;
     }
 }
 

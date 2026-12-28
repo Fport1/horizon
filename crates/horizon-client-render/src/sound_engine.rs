@@ -266,6 +266,8 @@ pub struct SoundInstance {
     pub chosen: bool,
     /// Per-sound gain, filtering, and shared reverb sends (`SoundPlay::effects`).
     pub effects: mod_api::SoundEffects,
+    /// It outlasts a level change (`SoundPlay::across_levels`).
+    pub across_levels: bool,
 }
 impl SoundInstance {
     pub fn new(
@@ -300,6 +302,7 @@ impl SoundInstance {
             event: None,
             chosen: false,
             effects: mod_api::SoundEffects::NONE,
+            across_levels: false,
         }
     }
     /// `new SimpleSoundInstance(sound, source, volume, pitch, random, x, y, z)`.
@@ -1478,6 +1481,21 @@ impl SoundEngine {
         for id in ids {
             self.collect(id);
         }
+    }
+    /// `stopAll` for a new level, but for the sounds that outlast it. Whether any did.
+    pub fn stop_for_level(&mut self, backend: &mut impl Backend) -> bool {
+        let (kept, ended): (Vec<_>, Vec<_>) = (self.instances.iter())
+            .map(|(&id, sound)| (id, sound.across_levels && !sound.stopped))
+            .partition(|&(_, kept)| kept);
+        if kept.is_empty() {
+            self.stop_all(backend);
+            return false;
+        }
+        for (id, _) in ended {
+            self.queued.retain(|&(queued, _)| queued != id);
+            self.stop(id, backend);
+        }
+        true
     }
     /// `stop(Identifier sound, SoundSource source)`.
     pub fn stop_matching(

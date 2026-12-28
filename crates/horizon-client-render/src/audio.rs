@@ -3633,6 +3633,14 @@ impl Audio {
             mixer.discard_tails(self.backend.owner);
         }
     }
+    /// [`Self::stop_all`] for a new level: a mod's sound may outlast it.
+    pub fn stop_for_level(&mut self) {
+        let kept = self.engine.stop_for_level(&mut self.backend);
+        // The echoes in the mixer are shared, so what plays on keeps them.
+        if !kept && let Ok(mut mixer) = self.backend.mixer.lock() {
+            mixer.discard_tails(self.backend.owner);
+        }
+    }
     /// `SoundManager.reload` (resource packs changed): stop every sound, then
     /// read sound events and sound files from the new resource root.
     pub fn reload(&mut self, root: &ResourceSource) {

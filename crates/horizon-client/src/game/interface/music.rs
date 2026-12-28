@@ -270,10 +270,13 @@ impl Game<'_> {
     /// the level's music delay before the next one.
     pub(super) fn stop_sounds_for_new_level(&mut self) {
         self.ambience.clear(&mut self.audio);
-        self.audio.stop_all();
+        self.audio.stop_for_level();
         self.audio.unplace_mod_audio_streams();
-        // Mod plays still queued for the next audio update go too.
-        self.mod_sounds.clear();
+        // Mod plays still queued for the next audio update go too, but for those that outlast it.
+        let audio = &self.audio;
+        self.mod_sounds.leave_level(|instance| {
+            audio.mod_sound_state(instance) != mod_api::SoundState::Stopped
+        });
     }
     /// `getSituationalMusic` and `getMusicVolume`.
     pub(super) fn situational_music(&self) -> (Option<Music>, f32) {

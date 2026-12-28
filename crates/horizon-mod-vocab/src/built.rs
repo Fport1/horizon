@@ -423,6 +423,7 @@ pub struct SoundPlay {
     pub attenuation: super::SoundAttenuation,
     pub relative: bool,
     pub effects: super::SoundEffects,
+    pub across_levels: bool,
 }
 impl From<SoundPlay> for super::SoundPlay {
     fn from(v: SoundPlay) -> Self {
@@ -437,6 +438,7 @@ impl From<SoundPlay> for super::SoundPlay {
             attenuation,
             relative,
             effects,
+            across_levels,
         } = v;
         Self {
             identifier,
@@ -449,6 +451,7 @@ impl From<SoundPlay> for super::SoundPlay {
             attenuation,
             relative,
             effects,
+            across_levels,
         }
     }
 }
