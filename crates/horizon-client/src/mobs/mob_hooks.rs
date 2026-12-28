@@ -31,6 +31,10 @@ pub trait MobHooks {
     /// `EnderManAngerEvent`: whether a mod keeps enderman `enderman` calm
     /// though `player` stares at it.
     fn enderman_anger_suppressed(&self, enderman: u32, player: &PlayerView) -> bool;
+    /// Whether a mod keeps mob `mob` from burning in the sun this tick.
+    fn sun_burn_suppressed(&self, _mob: u32) -> bool {
+        false
+    }
     /// `EntityMobGriefingEvent`: whether mob `mob` may grief, `rule` (the
     /// `mob_griefing` game rule) unless a mod says otherwise.
     fn can_grief(&self, mob: u32, rule: bool) -> bool;

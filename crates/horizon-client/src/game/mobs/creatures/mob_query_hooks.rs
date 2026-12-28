@@ -69,6 +69,18 @@ impl horizon_client::mobs::MobHooks for Game<'_> {
         self.native_mob_change_target_in_tick(mob, world, is_brain, target)
     }
 
+    fn sun_burn_suppressed(&self, mob: u32) -> bool {
+        if !mod_api::__private::listened(mod_api::HookId::MobSunBurn) {
+            return false;
+        }
+        let Some(epoch) = self.native_lifecycle.epoch() else {
+            return false;
+        };
+        let mut cancel = false;
+        self.native_mob_sun_burn(mod_api::EntityRef::new(epoch, mob), &mut cancel);
+        cancel
+    }
+
     fn enderman_anger_suppressed(&self, enderman: u32, player: &PlayerView) -> bool {
         if !mod_api::__private::listened(mod_api::HookId::EndermanAnger) {
             return false;

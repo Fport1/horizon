@@ -1,0 +1,3 @@
+ids = ["hook:mob_sun_burn", "type:MobSunBurnEvent"]
+why = "Which mobs burn in the sun was a data tag alone: no mod could spare one for its gear, a season or an eclipse while the world runs."
+migrate = "Additive."

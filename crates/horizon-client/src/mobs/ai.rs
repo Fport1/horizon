@@ -3475,7 +3475,10 @@ fn burn_undead(m: &mut Mob, w: &MobWorld, events: &mut Vec<MobEvent>) {
     if !m.alive() || !w.monsters_burn {
         return;
     }
-    if w.entity_type_is("minecraft:burn_in_daylight", &m.kind.id) && sun_burn_tick(m, w) {
+    if w.entity_type_is("minecraft:burn_in_daylight", &m.kind.id)
+        && sun_burn_tick(m, w)
+        && !(w.mob_hooks).is_some_and(|hooks| hooks.sun_burn_suppressed(m.id))
+    {
         if m.item_by_slot(m.sun_protection_slot()).is_some() {
             events.push(MobEvent::SunProtectionWear { mob: m.id });
         } else {
@@ -5989,6 +5992,29 @@ mod same_vehicle_push_tests {
     #[ignore = "daily"]
     fn a_data_pack_burn_in_daylight_tag_chooses_who_burns() {
         assert!(with_test_world(&[], |world, types| {
+            struct Shade;
+            impl crate::mobs::mob_hooks::MobHooks for Shade {
+                fn enderman_anger_suppressed(&self, _: u32, _: &crate::mobs::PlayerView) -> bool {
+                    false
+                }
+                fn can_grief(&self, _: u32, rule: bool) -> bool {
+                    rule
+                }
+                fn grief_hooked(&self) -> bool {
+                    false
+                }
+                fn living_visibility(
+                    &self,
+                    _: &crate::mobs::PlayerView,
+                    _: u32,
+                    seen: f64,
+                ) -> f64 {
+                    seen
+                }
+                fn sun_burn_suppressed(&self, _: u32) -> bool {
+                    true
+                }
+            }
             let burns = |kind: &str, w: &MobWorld| {
                 let kind = std::sync::Arc::new(types.types[kind].clone());
                 let mut m = Mob::new(1, kind, Vec3::ZERO, 0.0);
@@ -6010,6 +6036,8 @@ mod same_vehicle_push_tests {
             day.entity_tags = Some(&pack);
             assert!(burns("minecraft:pig", &day), "the pack's tag");
             assert!(!burns("minecraft:zombie", &day), "the pack's tag");
+            day.mob_hooks = Some(&Shade);
+            assert!(!burns("minecraft:pig", &day), "a mod's answer");
         }));
     }
 
