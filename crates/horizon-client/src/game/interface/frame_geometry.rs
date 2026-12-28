@@ -61,6 +61,7 @@ impl Game<'_> {
         &self,
         sky: &horizon_client::environment::Sky,
         rain: f32,
+        [sun_tint, moon_tint]: [[f32; 4]; 2],
     ) -> (Vec<Vertex>, Option<(glam::Mat4, f32)>) {
         const MOON_PHASES: [&str; 8] = [
             "environment/celestial/moon/full_moon",
@@ -72,8 +73,10 @@ impl Game<'_> {
             "environment/celestial/moon/first_quarter",
             "environment/celestial/moon/waxing_gibbous",
         ];
-        let body_color =
-            0x00FF_FFFF | (((1.0 - rain).clamp(0.0, 1.0) * 255.0).round() as u32) << 24;
+        let body_color = |tint: [f32; 4]| {
+            let shown = [tint[0], tint[1], tint[2], tint[3] * (1.0 - rain).clamp(0.0, 1.0)];
+            u32::from_le_bytes(shown.map(|c| (c * 255.0).round() as u8))
+        };
         let mut out = Vec::with_capacity(8);
         let atlas = &self.gui.atlas;
         let frame = |angle: f32| {
@@ -91,6 +94,7 @@ impl Game<'_> {
             } else {
                 horizon_client::mesher::VERY_BRIGHT
             };
+            let color = body_color(if moon { moon_tint } else { sun_tint });
             let m = frame(angle);
             let corners = [(-size, -size), (size, -size), (size, size), (-size, size)];
             // buildCelestialQuad (sun) vs buildMoonPhases: the moon's UVs run
@@ -107,7 +111,7 @@ impl Game<'_> {
                     pos: p.to_array(),
                     uv,
                     layer: 2 | u32::from(tier) << 16,
-                    color: body_color,
+                    color,
                     light: 0,
 
                     glint_uv: [0.0, 0.0],

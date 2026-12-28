@@ -169,7 +169,7 @@ fn star_build_and_cancellation_reach_world_pixels() {
             moon_angle: 125.0,
             ..Sky::default()
         };
-        let (celestial, stars) = game.celestial_geometry(&sky, 0.0);
+        let (celestial, stars) = game.celestial_geometry(&sky, 0.0, [[1.0; 4]; 2]);
         assert_eq!(celestial.len(), 8, "the sun and full moon loaded");
         let mut frame = Frame {
             title: false,

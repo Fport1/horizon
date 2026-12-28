@@ -9506,6 +9506,11 @@ impl Game<'_> {
             sky.sky_light_factor = 1.0;
             sky.lightning_flash = true;
         }
+        let sky_tints = if self.title.is_none() {
+            self.mod_sky_colors(alpha as f32, &mut sky)
+        } else {
+            [[1.0; 4]; 2]
+        };
         pr.lap("pr_environment");
         let mut lines = Vec::new();
         let visuals = if self.title.is_none() {
@@ -9910,7 +9915,7 @@ impl Game<'_> {
             && self.potions.effects.get("blindness").is_none()
         {
             // Camera.doesMobEffectBlockSky: no sun, moon or stars.
-            self.celestial_geometry(&sky, rain)
+            self.celestial_geometry(&sky, rain, sky_tints)
         } else if self.end_skybox() && self.settings.horizon.sky {
             (self.end_flash_geometry(), None)
         } else {

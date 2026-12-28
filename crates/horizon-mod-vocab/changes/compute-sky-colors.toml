@@ -1,0 +1,3 @@
+ids = ["hook:compute_sky_colors", "type:ComputeSkyColorsEvent"]
+why = "A mod could change the clouds, the fog and the time the sky is drawn with, but not the sky's own colour, nor tint the sun or the moon."
+migrate = "Additive."
